@@ -26,7 +26,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: relaysrv
-          image: ghcr.io/syncthing/relaysrv:latest
+          image: ghcr.io/syncthing/relaysrv:2.2.0
           args:
             - "-pools="
             - "-status-srv=:22070"
@@ -53,7 +53,7 @@ spec:
               name: data
               subPath: relay-keys
         - name: syncthing
-          image: syncthing/syncthing:latest
+          image: syncthing/syncthing:2.2.0
           env:
             - name: STGUIADDRESS
               value: "0.0.0.0:8384"

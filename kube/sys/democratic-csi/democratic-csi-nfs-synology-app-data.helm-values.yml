@@ -12,6 +12,10 @@ controller:
     enabled: false
   externalSnapshotter:
     enabled: false
+  driver:
+    # pinned: the chart default is "latest" (was silently running v1.9.0)
+    image:
+      tag: v1.9.5
 
 node:
   tolerations:
@@ -20,6 +24,8 @@ node:
     value: "true"
     effect: "NoSchedule"
   driver:
+    image:
+      tag: v1.9.5
     lifecycle:
       postStart:
         exec:

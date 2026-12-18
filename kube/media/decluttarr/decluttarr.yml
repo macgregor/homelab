@@ -68,7 +68,7 @@ spec:
       containers:
         # https://github.com/ManiMatter/decluttarr
         - name: decluttarr
-          image: ghcr.io/manimatter/decluttarr:latest
+          image: ghcr.io/manimatter/decluttarr:v2.2.0
           imagePullPolicy: Always
           resources:
             requests:
