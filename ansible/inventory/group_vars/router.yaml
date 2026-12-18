@@ -8,6 +8,12 @@ router_user: macgregor
 router_timezone: America/New_York
 router_dns_servers: 1.1.1.1,1.0.0.1
 
+# Root CAs for DNS-over-HTTPS certificate verification (imported by mikrotik-configure.yml).
+# Keep both: Cloudflare currently chains to the 2022 root; the legacy root is kept for rollback safety.
+router_doh_certs:
+  - { file: "SSLcomTLSECCRootCA2022.crt.pem",              common_name: "SSL.com TLS ECC Root CA 2022" }
+  - { file: "SSLcomRootCertificationAuthorityECC.crt.pem", common_name: "SSL.com Root Certification Authority ECC" }
+
 # Network topology
 router_ip: "192.168.1.1"
 router_factory_ip: "192.168.88.1"

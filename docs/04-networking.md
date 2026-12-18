@@ -159,6 +159,16 @@ The MikroTik RB5009UPr+S+IN is provisioned via Ansible with system configuration
 
 The router ships with a factory-default firewall (NAT masquerade, input/forward chains). The configure playbook adds Cloudflare-specific rules: a DNAT rule forwarding port 443 traffic from Cloudflare IPs to the external ingress VIP (`192.168.1.220`), and a forward-accept rule placed before the default drop-all rule. It also deploys a threat intelligence script (`ansible/files/threat-intel-firewall.rsc`) that fetches curated IP blocklists (Spamhaus DROP/EDROP, abuse.ch Feodo Tracker) and logs egress connections to listed destinations. Both the Cloudflare IP address list and threat-intel address list are maintained by scheduled scripts on the router.
 
+#### DNS-over-HTTPS trust (SSL.com roots)
+
+The router resolves via Cloudflare DoH with `verify-doh-cert=yes`, but RouterOS's built-in trust store lacks the SSL.com roots Cloudflare chains to, so they are imported by `mikrotik-configure.yml` from the `router_doh_certs` list in `ansible/inventory/group_vars/router.yaml` (cert files in `ansible/files/`). RouterOS does **not** fall back to plain DNS when DoH fails, so a CA change on Cloudflare's side takes down all LAN DNS ("Wi-Fi connects but no internet", bad clock on the AP, `ssld,error ... no trusted CA certificate found` in the router log).
+
+- Current chain: `cloudflare-dns.com` -> `SSL.com TLS Issuing ECC CA R2` -> **`SSL.com TLS ECC Root CA 2022`** (self-signed root; Cloudflare serves a SecureTrust cross-signed copy of it). The legacy `SSL.com Root Certification Authority ECC` is kept imported for rollback safety.
+- Inspect Cloudflare's chain: `openssl s_client -connect cloudflare-dns.com:443 -servername cloudflare-dns.com -showcerts`. Take the self-signed root from a trusted source (e.g. `trust extract` on Fedora) and verify its SHA-256 against SSL.com's published value, not the cross-signed copy the server sends.
+- Apply just this part: `cd ansible && ansible-playbook mikrotik-configure.yml --tags doh`.
+- Emergency restore of DNS if DoH breaks again: `ssh router '/ip dns set use-doh-server=""'` (plain `servers=`), then fix the cert and re-run the playbook.
+- New `*.pem` files may be hidden by a global gitignore; use `git add -f`.
+
 Node-level firewalls are disabled -- `firewalld` is masked on all nodes via Ansible. k3s manages its own iptables rules.
 
 ## MetalLB

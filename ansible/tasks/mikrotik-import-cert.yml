@@ -1,0 +1,29 @@
+# Import a root CA certificate onto the router if its common name is not already present.
+#
+# Parameters (passed via include_tasks vars):
+#   cert_file  - path of the local PEM file to upload
+#   cert_cn    - certificate common name, used to detect an existing import
+#
+# Required variables in scope: base_user, ssh_pub_key, ansible_host
+
+- name: "Check for certificate '{{ cert_cn }}'"
+  community.routeros.command:
+    commands:
+      - ':put [:len [/certificate find common-name="{{ cert_cn }}"]]'
+  register: _cert_state
+
+- name: "Import certificate '{{ cert_cn }}'"
+  when: _cert_state.stdout[0] | int == 0
+  block:
+    - name: Upload certificate file
+      ansible.builtin.include_tasks:
+        file: mikrotik-upload-and-schedule.yml
+      vars:
+        upload_files:
+          - "{{ cert_file }}"
+
+    - name: Import certificate and clean up
+      community.routeros.command:
+        commands:
+          - '/certificate import file-name={{ cert_file | basename }} passphrase=""'
+          - '/file remove {{ cert_file | basename }}'

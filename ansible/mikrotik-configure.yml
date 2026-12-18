@@ -31,6 +31,7 @@
     # If either check fails, run mikrotik-bootstrap.yml first.
 
     - name: Verify bootstrap prerequisites
+      tags: [always]
       community.routeros.command:
         commands:
           - ":put [:len [/ip pool find name=dhcp-pool]]"
@@ -43,12 +44,12 @@
     # `when:` conditions throughout the playbook to skip no-op tasks.
 
     - name: Query router state
+      tags: [always]
       community.routeros.command:
         commands:
           - ':put [:len [/user find name=admin]]'
           - ':put [:len [/system ntp client servers find address=time.cloudflare.com]]'
           - ':put [:len [/system ntp client servers find address=pool.ntp.org]]'
-          - ':put [:len [/certificate find common-name="SSL.com Root Certification Authority ECC"]]'
           - ':put [:len [/ip dns static find comment="split-dns"]]'
           - ':put [:len [/tool graphing interface find]]'
           - ':put [:len [/tool graphing resource find]]'
@@ -57,16 +58,16 @@
       register: _state
 
     - name: Set state facts
+      tags: [always]
       ansible.builtin.set_fact:
         _has_admin_user: "{{ _state.stdout[0] | int > 0 }}"
         _has_ntp_cloudflare: "{{ _state.stdout[1] | int > 0 }}"
         _has_ntp_pool: "{{ _state.stdout[2] | int > 0 }}"
-        _has_doh_cert: "{{ _state.stdout[3] | int > 0 }}"
-        _has_split_dns: "{{ _state.stdout[4] | int > 0 }}"
-        _has_graphing_iface: "{{ _state.stdout[5] | int > 0 }}"
-        _has_graphing_resource: "{{ _state.stdout[6] | int > 0 }}"
-        _has_stale_router_dns: "{{ _state.stdout[7] | int > 0 }}"
-        _snmp_enabled: "{{ _state.stdout[8] == 'true' }}"
+        _has_split_dns: "{{ _state.stdout[3] | int > 0 }}"
+        _has_graphing_iface: "{{ _state.stdout[4] | int > 0 }}"
+        _has_graphing_resource: "{{ _state.stdout[5] | int > 0 }}"
+        _has_stale_router_dns: "{{ _state.stdout[6] | int > 0 }}"
+        _snmp_enabled: "{{ _state.stdout[7] == 'true' }}"
 
     # ── System ──────────────────────────────────────────────────────────
 
@@ -107,27 +108,31 @@
           - /ip dhcp-server set [find name=dhcp-lan] lease-time=1d
 
     # ── DNS ────────────────────────────────────────────────────────────
-    # DoH cert: RouterOS built-in trust store (builtin-trust-store=all) does not
-    # yet include SSL.com's root CA, which Cloudflare currently uses for DoH.
-    # Once a future RouterOS update adds it, this manual import can be removed
-    # and verify-doh-cert=yes will work against the built-in store alone.
+    # DoH certs: RouterOS's built-in trust store does not include the SSL.com
+    # roots that Cloudflare's DoH endpoint chains to, so they are imported
+    # manually (see router_doh_certs). Cloudflare moved from the legacy
+    # "SSL.com Root Certification Authority ECC" to "SSL.com TLS ECC Root CA 2022"
+    # (cross-signed by SecureTrust CA); with only the old root imported,
+    # verify-doh-cert=yes fails with "no trusted CA certificate found" and ALL
+    # router DNS (and therefore LAN internet) dies. Both roots are kept so a
+    # rotation in either direction keeps working.
 
-    - name: Upload DoH root CA certificate
+    - name: Import DoH root CA certificates
+      tags: [dns, doh]
       ansible.builtin.include_tasks:
-        file: tasks/mikrotik-upload-and-schedule.yml
+        file: tasks/mikrotik-import-cert.yml
+        apply:
+          tags: [dns, doh]
       vars:
-        upload_files:
-          - "{{ playbook_dir }}/files/SSLcomRootCertificationAuthorityECC.crt.pem"
-      when: not _has_doh_cert
-
-    - name: Import DoH root CA certificate and clean up
-      community.routeros.command:
-        commands:
-          - /certificate import file-name=SSLcomRootCertificationAuthorityECC.crt.pem passphrase=""
-          - /file remove SSLcomRootCertificationAuthorityECC.crt.pem
-      when: not _has_doh_cert
+        cert_file: "{{ playbook_dir }}/files/{{ doh_cert.file }}"
+        cert_cn: "{{ doh_cert.common_name }}"
+      loop: "{{ router_doh_certs }}"
+      loop_control:
+        loop_var: doh_cert
+        label: "{{ doh_cert.common_name }}"
 
     - name: Configure DNS with DoH
+      tags: [dns, doh]
       community.routeros.command:
         commands:
           - /ip dns set servers={{ router_dns_servers }} use-doh-server=https://cloudflare-dns.com/dns-query verify-doh-cert=yes doh-max-server-connections=10 doh-max-concurrent-queries=100 cache-size=4096KiB
