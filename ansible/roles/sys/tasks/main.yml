@@ -159,6 +159,22 @@
     name: chrony-wait.service
     enabled: true
 
+# DNS-independent time sources. The pool entry in chrony.conf is resolved by
+# name; if DNS is down at boot (e.g. router DoH failure) chrony ends up with
+# no sources and backs off retrying, leaving the clock weeks stale (no RTC) and
+# breaking dnf/TLS. IP-literal servers need no DNS.
+- name: Add DNS-independent NTP fallback servers to chrony
+  tags: [chrony]
+  ansible.builtin.blockinfile:
+    path: /etc/chrony.conf
+    marker: "# {mark} ANSIBLE MANAGED: DNS-independent NTP fallbacks"
+    insertbefore: "^makestep"
+    block: |
+      server 162.159.200.1 iburst
+      server 162.159.200.123 iburst
+      server 216.239.35.0 iburst
+  notify: restart-chronyd
+
 - name: Create dnf-automatic-install.timer drop-in directory
   ansible.builtin.file:
     path: /etc/systemd/system/dnf-automatic-install.timer.d

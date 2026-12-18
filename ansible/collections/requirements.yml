@@ -9,3 +9,5 @@
 collections:
   - name: ansible.netcommon
   - name: community.routeros
+  - name: ansible.posix
+  - name: community.general

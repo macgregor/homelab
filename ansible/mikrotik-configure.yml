@@ -347,22 +347,26 @@
     # Forward security-relevant logs to VictoriaLogs via UDP syslog.
 
     - name: Query syslog state
+      tags: [syslog]
       community.routeros.command:
         commands:
           - ':put [:len [/system logging action find name=victorialogs]]'
       register: _syslog_state
 
     - name: Set syslog state facts
+      tags: [syslog]
       ansible.builtin.set_fact:
         _has_syslog_action: "{{ _syslog_state.stdout[0] | int > 0 }}"
 
     - name: Create syslog remote action for VictoriaLogs
+      tags: [syslog]
       community.routeros.command:
         commands:
           - /system logging action add name=victorialogs target=remote remote={{ victorialogs_syslog_ip }} remote-port={{ victorialogs_syslog_port }} src-address={{ router_ip }}
       when: not _has_syslog_action
 
     - name: Configure syslog logging rules
+      tags: [syslog]
       community.routeros.command:
         commands:
           - >-
@@ -377,6 +381,19 @@
         - warning
       loop_control:
         label: "{{ item }}"
+
+    # Self-heal: a router found with ~30 copies of each rule (150 total), which
+    # duplicates every forwarded syslog line. Keep the first rule per topic and
+    # remove the rest; a no-op when there are no duplicates.
+    - name: Remove duplicate syslog logging rules
+      tags: [syslog]
+      community.routeros.command:
+        commands:
+          - >-
+            :foreach t in={"firewall";"system";"critical";"error";"warning"} do={
+            :local first true;
+            :foreach r in=[/system logging find where action=victorialogs and topics=$t] do={
+            :if ($first) do={ :set first false } else={ /system logging remove $r } } }
 
     # ── Auto-update ──────────────────────────────────────────────────
 

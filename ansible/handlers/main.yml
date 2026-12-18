@@ -26,3 +26,9 @@
   ansible.builtin.service:
     name: sshd
     state: restarted
+
+- name: restart-chronyd
+  tags: [ chrony ]
+  ansible.builtin.service:
+    name: chronyd
+    state: restarted

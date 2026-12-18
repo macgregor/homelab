@@ -117,6 +117,34 @@ Solution: from the master node (or any connected kubectl) run:
 kubectl -n kube-system delete secrets <agent-node-name>.node-password.k3s
 ```
 
+## Security Patching
+
+What patches automatically, and how to verify it.
+
+| Component | Mechanism | Schedule | Verify |
+|-----------|-----------|----------|--------|
+| RouterOS packages | `auto-update-packages.rsc` scheduler (`stable` channel, reboots on install) | daily 04:00 | `ssh router '/system package update check-for-updates once'` then `/system package update print` |
+| RouterBOARD firmware | `auto-update-firmware.rsc` scheduler (+ `auto-upgrade=yes`) | daily 04:30 | `ssh router '/system routerboard print'` (current = upgrade) |
+| Node OS packages | `dnf-automatic-install.timer` (`apply_updates=yes`, `ansible/roles/sys/templates/dnf-automatic.conf.j2`) | daily (~07:00, after `time-sync.target`) | `ssh k3-m1 'sudo dnf history \| head'`, `systemctl --failed` |
+| Node reboots | `node-maintenance.timer` reboots only if glibc/systemd/openssl/linux-firmware changed since boot | 03:00 (k3-m1), 03:30 (k3-n1) | `sudo /usr/local/bin/node-maintenance.sh --check` |
+| k3s | Manual (see k3s Upgrades above) | -- | `kubectl get nodes` |
+
+The router's in-memory log is cleared on reboot, so prove past updates from VictoriaLogs (e.g. "Firmware upgraded successfully") rather than `run-count`, which also resets. VictoriaLogs retention is 7 days.
+
+**Known gap: the node kernel is not patched by dnf.** Both Pis run the vendor Raspberry Pi kernel from the Rocky image (`6.1.31-v8.1.el9.altarch`, files in `/boot`, no kernel RPM installed). Rocky's stock `kernel` package (5.14) is in BaseOS but is not a drop-in for Pi 4 hardware. `dnf-automatic` therefore patches userland only, and the `needs-restarting -r` "reboot required" message is a false positive on these nodes (hence the custom check in `node-maintenance.sh`). Kernel/firmware updates require re-flashing a newer SIGAltArch Pi image or moving OS.
+
+### Boot-time dependencies (DNS and time)
+
+The Pis have no RTC, so after a reboot the clock is wrong until chrony syncs. If the router's DNS is down at that moment (e.g. DoH certificate failure, see [Networking](04-networking.md#dns-over-https-trust-sslcom-roots)), chrony cannot resolve `2.rocky.pool.ntp.org`, ends up with no sources and the clock can stay weeks stale, which breaks dnf (`certificate is not yet valid`) and TLS. The `sys` role adds IP-literal NTP servers to `/etc/chrony.conf` (tag `chrony`) so time sync does not depend on DNS. Recovery on a node with a stale clock: `sudo systemctl restart chronyd && sudo chronyc makestep`, then `sudo systemctl start dnf-automatic-install.service`.
+
+### Router syslog rules
+
+`mikrotik-configure.yml --tags syslog` keeps exactly one `victorialogs` rule per topic (firewall, system, critical, error, warning) and removes duplicates. Expect `:put [:len [/system logging find where action=victorialogs]]` to print 5.
+
+### VictoriaMetrics crash loop after an unclean shutdown
+
+Symptom: `victoriametrics-server-0` in CrashLoopBackOff with `FATAL: cannot parse ".../metadata.json": unexpected end of JSON input` (or `part ... is listed in parts.json`). Cause: an interrupted merge left a part directory with empty files. Fix: mount the PV's NFS share on a node (path from `kubectl get pv <pv> -o jsonpath='{.spec.csi.volumeAttributes}'`), move the empty part directory to a quarantine folder outside `data/`, remove its ID from the matching `parts.json` (a JSON object with `Small`/`Big` lists; back it up first), unmount, delete the pod.
+
 ## Server OS Upgrade
 
 Not recommended -- in-place OS upgrades caused enough issues that a fresh install is faster and more reliable. Flash a fresh SD card and re-run the provisioning playbooks instead.
