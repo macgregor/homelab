@@ -95,6 +95,92 @@ Patterns from past upgrades:
 
 **Chart swaps (e.g., Bitnami to upstream) always require uninstall+reinstall.** Different chart maintainers use different label selectors, values schemas, and resource naming. Treat a chart swap the same as an immutable field change.
 
+## Routine Image Version Bumps
+
+A few times a year, bump everything running on the cluster. Most bumps are a tag change; the work is in finding the ones that are not. Last full round: 2026-12-18 (all components current except Mealie, blocked on Postgres 10, and Vector, which the VictoriaLogs chart pins).
+
+### 1. Inventory and lookup
+
+```bash
+just image-audit                     # running image vs latest upstream release, per component (kube/ justfile)
+just image-audit --unpinned          # only floating tags (:latest etc.)
+kubectl get pods -A -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' | sort -u
+helm list -A                         # chart versions; app versions are in the APP VERSION column
+```
+
+`scripts/homelab-image-audit.py` asks the GitHub releases API (set `GITHUB_TOKEN`, otherwise the unauthenticated limit of 60 requests/hour runs out and rows show `?`). Where each version lives:
+
+| Kind | Where |
+|---|---|
+| Plain manifests (media apps, mealie, syncthing-relay, cronjobs) | `image:` in `kube/<category>/<app>/<app>.yml` / `cronjob.yml` |
+| Helm charts | `version:` in `kube/<category>/<app>/helmfile.yaml`; app image tag is chart-defined unless overridden in `helm-values.yml*` |
+| democratic-csi driver | `driver.image.tag` in the values file (chart default is `latest`) |
+
+**Pin everything.** A `:latest` tag hides the real version and the next pod restart changes it silently (democratic-csi was running v1.9.0 for 9 months on `:latest`). To pin an existing floating tag, first find what is running (`--version` in the container, logs, or `imageID` digest) and pin to that, so pinning is a no-op, then bump as a separate step. Exception: `badouralix/curl-jq` publishes only floating tags.
+
+### 2. Classify migration risk before touching anything
+
+Read the upstream release notes for every version between current and target, not just the last one. Look for: database/schema migration, "no downgrade", minimum dependency versions, removed Helm values, renamed ports/labels, changed API methods.
+
+| Tier | Meaning | Procedure |
+|---|---|---|
+| 0 | Patch/minor, no migration | Bump, apply, check pod Ready and logs |
+| 1 | Minor/major with a caveat (stepped path, one-way index, chart breaking changes) | Back up, `helm template` first, bump one step at a time |
+| 2 | Major with a one-way data migration (the *arr apps, Jellyfin, Mealie) | **Cold** backup (scale to 0, then tar), one app at a time, verify before the next |
+| 3 | Not a bump (ingress-nginx replacement, k3s) | Separate plan, see `docs/10-ingress-nginx-and-k3s-upgrades.md` |
+
+Order: system infrastructure, then observability, then media/apps. Do not batch Tier 1/2 items.
+
+### 3. Backups
+
+Config PVCs are `ReadWriteOnce`, so a cold backup uses a throwaway pod that mounts the PVC after the app is scaled down:
+
+```bash
+kubectl -n media scale deploy/<app> --replicas=0
+kubectl -n media run <app>-backup --image=busybox:1.37.0 --restart=Never --overrides='{"spec":{"containers":[{"name":"b","image":"busybox:1.37.0","command":["sleep","900"],"volumeMounts":[{"name":"c","mountPath":"/config"}]}],"volumes":[{"name":"c","persistentVolumeClaim":{"claimName":"<app>-config"}}]}}'
+kubectl -n media wait --for=condition=Ready pod/<app>-backup
+kubectl -n media exec <app>-backup -- tar -C /config -czf - . > ~/homelab-backups/<date>/<app>.tgz
+tar tzf ~/homelab-backups/<date>/<app>.tgz | grep -E '\.db$'      # verify the DBs are in it
+kubectl -n media delete pod <app>-backup
+```
+
+Do not use `kubectl wait --for=delete -l app.kubernetes.io/name=<app>`: the label also matches finished CronJob pods and the wait times out. Hot `kubectl exec tar` of a running pod is fine as a second copy but SQLite files may be inconsistent.
+
+| App | Back up | Notes |
+|---|---|---|
+| sonarr/radarr/prowlarr/qbittorrent/seerr | whole `/config` (SQLite) | radarr is about 770M mostly MediaCover |
+| jellyfin | `/config` excluding `data/metadata` | metadata (about 9G) is regenerable cache; DBs are `data/jellyfin.db`, `data/library.db` |
+| grafana | `/var/lib/grafana` | Grafana 13 migrates to unified storage, rollback = restore |
+| victoriametrics | `POST /snapshot/create` (must be POST) | snapshot lives inside the data dir |
+| syncthing | `/var/syncthing/config` only | folders are replicated elsewhere |
+| mealie | `pg_dump` plus `/app/data` | see Mealie note below |
+
+### 4. Applying
+
+- **Plain manifests:** edit the tag, `kubectl apply -f`, `kubectl rollout status`, read logs for migration errors.
+- **Helm charts:** run `helmfile sync` from the app directory (with `.envrc` loaded). `helmfile apply` needs the `helm-diff` plugin, which Helm 4 refuses to install unverified, so `sync` is used; `helm rollback <release> <revision>` is the safety net. Run `helmfile template --skip-deps` first to catch values-schema rejections.
+- Limit-sensitive pods: check `kubectl describe pod` for `OOMKilled` after a major bump (Grafana 13 needed more than 200Mi).
+
+### 5. Verify
+
+Pod Ready and no error logs is not enough. Per app: Sonarr/Radarr/Prowlarr: API `system/status` version, app links in Prowlarr, a download client present; qBittorrent: gluetun exit IP differs from the home IP; Seerr: `/api/v1/status` (slow first start on the Pis, about 60s); Grafana: health, datasource `health` endpoint, one live query, dashboards listed (and visually per CLAUDE.md); VictoriaMetrics: fresh samples and old data still queryable; cert-manager: `kubectl get certificate -A` all Ready, `kubectl apply --dry-run=server` of a Certificate; Jellyfin: `/System/Info/Public` version, library item counts and a scan in the UI.
+
+### 6. Known gotchas
+
+- **cert-manager:** upgrade one minor at a time (1.20 to 1.21 to 1.22). 1.21 renamed the metrics port to `http-metrics` and removed `prometheus.servicemonitor.targetPort/path`; 1.22 changes the default ECDSA curve to P-384 and tightens webhook validation. We use RSA and no ServiceMonitor, so nothing was needed.
+- **VictoriaMetrics:** v1.158 writes a new index; downgrade makes data ingested by it unsearchable. Admin endpoints (snapshot, delete_series) reject GET.
+- **Grafana 13:** chart 12+ ships Grafana 13, chart 13+ uses the distroless image (no `GF_*__FILE`, no `GF_INSTALL_PLUGINS`), chart 14+ validates values against a schema.
+- **MetalLB:** the `frr-k8s-statuscleaner` rolling update can deadlock on a hostPort conflict (new pod Pending). Delete the old pod.
+- **democratic-csi:** the node plugin restart briefly unregisters the driver; pods restarting at that moment report `FailedMount` until it re-registers.
+- **linuxserver images:** never update inside the container; change the tag. Tags look like `12.4ubu2604-ls64` for Jellyfin, plain versions for the *arr apps. Check the tag exists on Docker Hub first.
+- **Jellyfin major bumps:** move third-party plugin directories out of `/config/data/plugins` first (they target one server ABI; keep them in a sibling folder so they can be restored). Do not interrupt the first-boot migration (several minutes on the Pi); it may delete library items whose files are missing (including plugin-generated virtual libraries). Check for case-only duplicate usernames beforehand (`Users` table).
+- **Mealie:** the database is a shared **PostgreSQL 10.20** on the Synology (EOL). Mealie v2/v3 compatibility with Postgres 10 is unproven. Test against a throwaway copy of the database, or move to a modern Postgres, before bumping, and step v1 latest to v2 latest to v3 latest.
+- **GitHub rate limit:** see lookup above.
+
+### 7. Record
+
+Commit per component (`Bump <app> <old> -> <new>`) with a line on how it was verified, then update this section's "last full round" date. Leave any skipped item and the reason in the commit or here.
+
 ## k3s Upgrades
 
 1. Pick a new version from https://github.com/k3s-io/k3s/releases (probably look for "Latest")

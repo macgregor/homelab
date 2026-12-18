@@ -37,6 +37,7 @@ just deploy-all       # Everything
 8. [Media Playback Hardware](docs/07-media-playback-hardware.md) -- Media playback chain, device configuration, and audio/video troubleshooting.
 9. [Maintenance](docs/08-maintenance.md) -- k3s upgrades and cluster maintenance procedures.
 10. [Syncthing Hub](docs/09-syncthing-hub.md) -- Private relay server, always-on sync node, and client configuration.
+11. [ingress-nginx and k3s Upgrades](docs/10-ingress-nginx-and-k3s-upgrades.md) -- Backlog: ingress-nginx retirement and Kubernetes version upgrade (known facts, open questions).
 
 ## Repository Layout
 
