@@ -148,3 +148,7 @@ diagnose-router:
 
 diagnose-synology:
     python3 ../scripts/homelab-diagnose.py synology
+
+# Compare running container images with latest upstream releases (see docs/08-maintenance.md)
+image-audit:
+    python3 ../scripts/homelab-image-audit.py

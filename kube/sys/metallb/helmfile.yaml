@@ -6,7 +6,7 @@ helmDefaults:
 releases:
 - name: metallb
   chart: metallb/metallb
-  version: 0.16.1
+  version: 0.16.2
   namespace: metallb
   values:
   - ./helm-values.yml
