@@ -11,10 +11,11 @@ grafana.ini:
 
 resources:
   requests:
-    memory: 100Mi
+    memory: 200Mi
     cpu: 50m
   limits:
-    memory: 200Mi
+    # Grafana 13 was OOMKilled at 200Mi on startup (unified storage migration + plugins)
+    memory: 768Mi
 
 tolerations:
 - key: "CriticalAddonsOnly"
