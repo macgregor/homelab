@@ -27,7 +27,7 @@ spec:
           restartPolicy: Never
           containers:
           - name: missing-search
-            image: curlimages/curl:8.12.1
+            image: curlimages/curl:8.24.0
             resources:
               requests:
                 memory: "16Mi"

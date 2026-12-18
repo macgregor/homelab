@@ -80,7 +80,7 @@ spec:
         # > curl https://ipinfo.io
         - name: gluetun
           # https://hub.docker.com/r/qmcgaw/gluetun/tags
-          image: ghcr.io/qdm12/gluetun:v3.41.1
+          image: ghcr.io/qdm12/gluetun:v3.41.3
           imagePullPolicy: IfNotPresent
           resources:
             requests:
