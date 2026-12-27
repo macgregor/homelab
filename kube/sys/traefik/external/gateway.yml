@@ -1,0 +1,47 @@
+# External Gateway (Traefik release traefik-external, VIP 192.168.1.220, reached from Cloudflare via the router DNAT).
+# One HTTPS listener per host; cert-manager's gateway-shim creates a Certificate (secret <listener>-tls, this namespace)
+# per listener from the annotation. HTTPRoutes live next to their apps (network.yml). HTTP->HTTPS redirect is done by
+# the Traefik entrypoint (helm-values). Same TLS policy as the internal Gateway.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: external
+  namespace: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  gatewayClassName: traefik-external
+  listeners:
+  - name: jellyfin
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: jellyfin.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: jellyfin-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: seerr
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: seerr.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: seerr-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: synology
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: synology.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: synology-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384

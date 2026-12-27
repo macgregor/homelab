@@ -1,4 +1,15 @@
 ---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: grafana-body-limit
+  namespace: obs
+  labels:
+    app.kubernetes.io/name: grafana
+spec:
+  buffering:
+    maxRequestBodyBytes: 1048576   # default cap (nginx had 1m everywhere); raise per app when a legitimate upload needs it
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -13,6 +24,9 @@ spec:
   hostnames:
   - grafana.matthew-stratton.me
   rules:
-    - backendRefs:
+    - filters:
+      - type: ExtensionRef
+        extensionRef: {group: traefik.io, kind: Middleware, name: grafana-body-limit}
+      backendRefs:
       - name: grafana
         port: 80

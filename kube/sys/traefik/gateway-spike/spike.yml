@@ -1,3 +1,5 @@
+# NOTE: the BackendTLSPolicy for synology-dsm is NOT here any more: the production one in kube/app/synology-dsm/network.yml
+# attaches to the Service and serves this spike's route too. Deleting this file must never delete it.
 # Phase 2 spike objects (temporary). Staging cert; test with: curl --resolve host:443:192.168.1.222
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -43,22 +45,6 @@ spec:
       options:
         traefik.io/tls-min-version: VersionTLS12
         traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: BackendTLSPolicy
-metadata:
-  name: synology-dsm
-  namespace: synology-dsm
-spec:
-  targetRefs:
-  - {group: "", kind: Service, name: synology-dsm}
-  validation:
-    hostname: synology.matthew-stratton.me
-    wellKnownCACertificates: System
-  options:
-    traefik.io/tls-min-version: VersionTLS12
-    traefik.io/tls-max-version: VersionTLS12
-    traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

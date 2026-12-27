@@ -32,6 +32,17 @@ spec:
   - name: http
     port: 7878
 ---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: radarr-body-limit
+  namespace: media
+  labels:
+    app.kubernetes.io/name: radarr
+spec:
+  buffering:
+    maxRequestBodyBytes: 1048576   # default cap (nginx had 1m everywhere); raise per app when a legitimate upload needs it
+---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -46,6 +57,9 @@ spec:
   hostnames:
   - radarr.matthew-stratton.me
   rules:
-    - backendRefs:
+    - filters:
+      - type: ExtensionRef
+        extensionRef: {group: traefik.io, kind: Middleware, name: radarr-body-limit}
+      backendRefs:
       - name: radarr
         port: 7878

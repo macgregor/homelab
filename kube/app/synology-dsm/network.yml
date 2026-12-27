@@ -25,39 +25,42 @@ subsets:
     ports:
       - port: 5001
 ---
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
   name: synology-dsm
   namespace: synology-dsm
   labels:
     app.kubernetes.io/name: synology-dsm
-  annotations:
-    cert-manager.io/cluster-issuer: "letsencrypt"
-    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
-    nginx.ingress.kubernetes.io/proxy-ssl-secret: "synology-dsm/synology-proxy-ssl"
-    nginx.ingress.kubernetes.io/proxy-ssl-verify: "off"
-    nginx.ingress.kubernetes.io/proxy-ssl-protocols: "TLSv1.2"
-    nginx.ingress.kubernetes.io/proxy-ssl-ciphers: "ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-CHACHA20-POLY1305"
-    nginx.ingress.kubernetes.io/proxy-body-size: "0"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/enable-modsecurity: "false"
 spec:
-  ingressClassName: nginx-external
-  tls:
-  - hosts:
-    - synology.matthew-stratton.me
-    secretName: synology-tls
+  parentRefs:
+  - name: external          # Gateway in sys/traefik/external/gateway.yml (VIP 192.168.1.220); it owns the listener and TLS cert for this host
+    namespace: traefik
+  hostnames:
+  - synology.matthew-stratton.me
   rules:
-  - host: synology.matthew-stratton.me
-    http:
-      paths:
-      - backend:
-          service:
-            name: synology-dsm
-            port:
-              number: 5001
-        path: /
-        pathType: Prefix
+    - backendRefs:
+      - name: synology-dsm
+        port: 5001
+---
+# Backend TLS to the NAS (DSM listens on 5001 with a Let's Encrypt cert managed by acme.sh, see docs/04-networking.md).
+# Validated against the system CAs (needs the NAS cert to be valid: kube/app/synology-dsm/cert-renew.sh keeps it so).
+# TLS1.2 + ChaCha20 only: the Pi 4 has no AES acceleration (this replaces nginx's proxy-ssl-protocols/ciphers).
+# No body limit on this route on purpose: DSM is a file manager (uploads/downloads must not be capped).
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: synology-dsm
+  namespace: synology-dsm
+  labels:
+    app.kubernetes.io/name: synology-dsm
+spec:
+  targetRefs:
+  - {group: "", kind: Service, name: synology-dsm}
+  validation:
+    hostname: synology.matthew-stratton.me
+    wellKnownCACertificates: System
+  options:
+    traefik.io/tls-min-version: VersionTLS12
+    traefik.io/tls-max-version: VersionTLS12
+    traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256

@@ -32,29 +32,34 @@ spec:
   - name: http
     port: 5055
 ---
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
 metadata:
-  name: seerr
+  name: seerr-body-limit
   namespace: media
-  annotations:
-    cert-manager.io/cluster-issuer: "letsencrypt"
   labels:
     app.kubernetes.io/name: seerr
 spec:
-  ingressClassName: nginx-external
-  tls:
-  - hosts:
-    - seerr.matthew-stratton.me
-    secretName: seerr-tls
+  buffering:
+    maxRequestBodyBytes: 1048576   # default cap (nginx had 1m everywhere); raise when needed
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: seerr
+  namespace: media
+  labels:
+    app.kubernetes.io/name: seerr
+spec:
+  parentRefs:
+  - name: external          # Gateway in sys/traefik/external/gateway.yml (VIP 192.168.1.220); it owns the listener and TLS cert for this host
+    namespace: traefik
+  hostnames:
+  - seerr.matthew-stratton.me
   rules:
-  - host: seerr.matthew-stratton.me
-    http:
-      paths:
-      - backend:
-          service:
-            name: seerr
-            port:
-              number: 5055
-        path: /
-        pathType: Prefix
+    - filters:
+      - type: ExtensionRef
+        extensionRef: {group: traefik.io, kind: Middleware, name: seerr-body-limit}
+      backendRefs:
+      - name: seerr
+        port: 5055

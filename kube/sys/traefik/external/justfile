@@ -2,8 +2,10 @@ TRAEFIK_EXTERNAL_REPLICAS := env_var_or_default("TRAEFIK_EXTERNAL_REPLICAS", "1"
 
 traefik-external-deploy:
     helmfile --file ./sys/traefik/external/helmfile.yaml apply
+    kubectl apply -f ./sys/traefik/external/gateway.yml
 
 traefik-external-remove:
+    kubectl delete -f ./sys/traefik/external/gateway.yml || true
     helmfile --file ./sys/traefik/external/helmfile.yaml destroy || true
 
 traefik-external-debug: (_kube-debug "traefik-external" "traefik" "app.kubernetes.io/instance=traefik-external-traefik")
