@@ -2,6 +2,7 @@ repositories:
 - name: metallb
   url: https://metallb.github.io/metallb
 helmDefaults:
+  historyMax: 2   # keep Helm release history short: large release Secrets are slow to prune in the datastore (see docs/08-maintenance.md)
   createNamespace: true
 releases:
 - name: metallb

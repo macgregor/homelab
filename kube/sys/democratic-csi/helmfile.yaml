@@ -2,6 +2,7 @@ repositories:
 - name: democratic-csi
   url: https://democratic-csi.github.io/charts/
 helmDefaults:
+  historyMax: 2   # keep Helm release history short: large release Secrets are slow to prune in the datastore (see docs/08-maintenance.md)
   createNamespace: true
 releases:
 - name: democratic-csi-nfs-synology-app-data
