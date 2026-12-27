@@ -11,3 +11,6 @@ kube/graveyard/firefly/conf/simplefin.json
 
 # Ignore settings.local.json everywhere
 **/settings.local.json
+
+# Trimmed copy of the Traefik chart built by kube/sys/traefik/trim-chart.sh
+kube/sys/traefik/.chart/

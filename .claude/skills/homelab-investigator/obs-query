@@ -703,6 +703,24 @@ def cmd_ingress_errors(args):
         emit({k: e.get(k) for k in fields})
 
 
+def cmd_traefik_requests(args):
+    """Traefik access log entries (external controller), optionally only 4xx/5xx or a path regex."""
+    window = args[0] if args else "1h"
+    limit = int(args[1]) if len(args) > 1 else 50
+    path_re = args[2] if len(args) > 2 else None
+    query = f'_time:{window} log_type:traefik_access'
+    if path_re:
+        query += f' traefik.RequestPath:~"{path_re}"'
+    else:
+        query += ' traefik.DownstreamStatus:~"^[45]"'
+    query += (' | fields _time, traefik.ClientHost, traefik.RequestHost, traefik.RequestMethod, '
+              'traefik.RequestPath, traefik.DownstreamStatus, traefik.Duration, "traefik.request_User-Agent"')
+    fields = ["_time", "traefik.ClientHost", "traefik.RequestHost", "traefik.RequestMethod",
+              "traefik.RequestPath", "traefik.DownstreamStatus", "traefik.Duration", "traefik.request_User-Agent"]
+    for e in vl_query(query, limit=limit):
+        emit({k: e.get(k) for k in fields})
+
+
 def cmd_firewall_drops(args):
     """MikroTik firewall drop events."""
     window = args[0] if args else "1h"
@@ -775,6 +793,7 @@ COMMANDS = {
     "node-conditions":   (cmd_node_conditions,   "",                      "Node status conditions"),
     # Logs
     "ingress-status":    (cmd_ingress_status,    "[window]",              "HTTP status code counts"),
+    "traefik-requests":  (cmd_traefik_requests,  "[window] [limit] [path-regex]", "Traefik access log (4xx/5xx, or path regex)"),
     "ingress-errors":    (cmd_ingress_errors,    "[window] [limit]",      "Ingress 4xx/5xx errors"),
     "firewall-drops":    (cmd_firewall_drops,    "[window] [limit]",      "Firewall drop events"),
     "threat-intel":      (cmd_threat_intel,      "[window] [limit]",      "Threat intel egress hits"),

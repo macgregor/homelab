@@ -196,11 +196,11 @@ Handles internet-facing traffic arriving via Cloudflare.
 | ------- | ----- |
 | IngressClass | `nginx-external` |
 | LoadBalancer IP | `192.168.1.220` |
-| Proxy protocol | Enabled (required for Cloudflare) |
-| ModSecurity + OWASP CRS | Enabled |
+| Client IP | `X-Forwarded-For` from Cloudflare (no proxy protocol) |
+| ModSecurity + OWASP CRS | Enabled, **DetectionOnly** (log-only, see [Web application firewall](#web-application-firewall-decision-record)) |
 | SSL passthrough | Enabled |
 
-Proxy protocol is needed because traffic arrives through Cloudflare's reverse proxy -- without it, all source IPs would appear as Cloudflare's.
+Traffic arrives through Cloudflare's reverse proxy, so the TCP peer is a Cloudflare address. The real client IP is only available in the `X-Forwarded-For` / `CF-Connecting-IP` request headers. Proxy protocol is **not** used (the router DNATs plain TCP 443 from the Cloudflare address list), and nothing at the cluster level depends on the real client IP.
 
 #### Backend TLS cipher selection (ARM / ChaCha20)
 
@@ -228,6 +228,30 @@ annotations:
 The secret must contain `ca.crt`, `tls.crt`, and `tls.key`. Any valid cert works -- the existing ingress TLS cert can be copied with a `ca.crt` added (e.g., the backend server's own certificate). With `proxy-ssl-verify: "off"`, the CA cert is not validated, it just satisfies the code gate.
 
 The `ssl-ciphers` ConfigMap setting is unrelated -- it controls **client-facing** ciphers (`ssl_ciphers` directive), not backend proxy ciphers (`proxy_ssl_ciphers`).
+
+### Web application firewall (decision record)
+
+Recorded so the decision can be revisited without redoing the research.
+
+**What exists today:** ModSecurity with OWASP CRS on `nginx-external` only, in `DetectionOnly` mode (nothing is blocked). Over a 14-day window it logged 20 events, all rule 930130 (restricted file access) for `/.env` and `/.git/config` probes against jellyfin and seerr, all of which already returned 404 or 307. The only active blocking is a user-agent block list. Cloudflare and the router firewall are the real first line of defense.
+
+**Decision (2026-12): the replacement ingress controller is run without a WAF.** The per-request access log (path, status, host, client, User-Agent) is shipped to VictoriaLogs (`log_type:traefik_access`, fields under `traefik.*`) so probe patterns can still be reviewed, and a pattern worth blocking becomes a router rule (the same mechanism as the user-agent block list: a high-priority router matching the path or header that routes to `noop@internal`).
+
+**Why it was dropped:** the candidate replacement (Traefik) has no usable open-source ModSecurity/CRS path that fits a 4GB/8GB Pi cluster:
+
+| Approach | Result |
+| -------- | ------ |
+| Traefik's built-in `modsec` option | Requires commercial Traefik Hub |
+| Coraza WASM plugin (`coraza-http-wasm-traefik`) | Works and can flip from log-only to blocking with no restart, but the WASM filter is instantiated **per router**: ~905Mi for ~20 routers on the internal instance, ~435Mi for only the 3 external hosts. Not viable. It also bundles no CRS (rules are hand-written SecLang). |
+| One shared WAF pod + forwarding plugin (`madebymode/traefik-modsecurity-plugin` with the `owasp/modsecurity-crs` nginx image) | **Works and is the design to use if a WAF is wanted again.** Traefik stayed at ~33Mi and the WAF pod at ~32Mi. Full CRS 4.x; `MODSEC_RULE_ENGINE=DetectionOnly` logs (audit log is JSON on the pod's stdout) and `=On` blocks (403) after a pod restart. |
+
+**Limitations of the shared-WAF design (if revisited):**
+- Adds about 57ms per request on the Pi, so use it on the external class only.
+- WAF pod down means every request through the controller returns 502 (no fail-open seen); run 2 replicas.
+- The plugin's `maxBodySize` is a hard cap (a 19MB POST got 413 with a 10MB cap); set it at or above the largest legitimate upload.
+- It attaches at the entrypoint, so exempting a host (DSM used to opt out of ModSecurity) needs a separate entrypoint or a WAF-side exclusion.
+- The ingress-nginx provider in Traefik cannot attach per-Ingress middleware, which is why the WAF has to be an entrypoint middleware.
+- Use the dated image tag (`owasp/modsecurity-crs:<version>-nginx-<date>`); the bare version tag does not exist.
 
 ### Internal (`nginx-internal`)
 

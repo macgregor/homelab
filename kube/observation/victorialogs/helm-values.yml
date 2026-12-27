@@ -57,16 +57,33 @@ vector:
     sources:
       k8s:
         type: kubernetes_logs
-        extra_label_selector: "app.kubernetes.io/instance=ingress-nginx-external"
+        # External ingress only (internet-facing). traefik-external-traefik is the Traefik replacement under
+        # evaluation (docs/04-networking.md); both are collected so history survives the cutover.
+        extra_label_selector: "app.kubernetes.io/instance in (ingress-nginx-external, traefik-external-traefik)"
     transforms:
       tag_log_type:
         type: remap
         inputs: [k8s]
         source: |
-          .log_type = if contains(string!(.message), "\"transaction\"") {
-            "modsecurity"
+          inst = string(.kubernetes.pod_labels."app.kubernetes.io/instance") ?? ""
+          if starts_with(inst, "traefik") {
+            # Traefik writes JSON: access log on stdout (has DownstreamStatus), general log on stderr.
+            # Parsed fields land under traefik.* (e.g. traefik.DownstreamStatus, traefik.RequestHost,
+            # traefik.RequestPath, traefik.ClientHost, traefik.Duration). Separate log_type so the nginx-format
+            # `log_type:access` queries and dashboards are not polluted.
+            parsed, err = parse_json(.message)
+            if err == null && is_object(parsed) {
+              .traefik = parsed
+              .log_type = if !is_null(.traefik.DownstreamStatus) { "traefik_access" } else { "traefik" }
+            } else {
+              .log_type = "traefik"
+            }
           } else {
-            "access"
+            .log_type = if contains(string!(.message), "\"transaction\"") {
+              "modsecurity"
+            } else {
+              "access"
+            }
           }
           .log = .message
           del(.message)

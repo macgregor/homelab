@@ -1,0 +1,87 @@
+# SPIKE: Traefik as replacement for ingress-nginx (external class).
+# Serves existing Ingress objects of class nginx-external via the ingress-nginx provider.
+# https://github.com/traefik/traefik-helm-chart
+# Test VIP .222 during the spike; cut over to .220 only after verification.
+# See docs/plans/ingress-migration.md.
+
+deployment:
+  replicas: 1
+
+global:
+  sendAnonymousUsage: false
+
+# We already create IngressClass objects for ingress-nginx; do not create another.
+ingressClass:
+  enabled: false
+
+providers:
+  kubernetesIngress:
+    enabled: false
+  kubernetesCRD:
+    enabled: true            # Middleware, ServersTransport, TLSOption
+    allowCrossNamespace: false
+  kubernetesIngressNGINX:
+    enabled: true
+    controllerClass: "k8s.io/ingress-nginx-external"
+    ingressClass: "nginx-external"
+    ingressClassByName: false
+    watchIngressWithoutClass: false
+    # Match ingress-nginx behaviour for the settings we rely on globally
+    proxyBodySize: 1048576   # nginx default 1m; per-Ingress annotations override
+    # Body-size limits are only enforced when request buffering is on (verified 2026-12-27: off => 21MB POST
+    # passed a 20m limit). nginx buffers requests by default, so this matches it.
+    proxyRequestBuffering: true
+    proxyReadTimeout: 60
+    proxySendTimeout: 60
+
+# NOTE: chart-level `serversTransport` (backend TLS min/max/ciphers) does NOT apply to backends created by the
+# ingress-nginx provider (measured 2026-12-27); DSM backend TLS must use a ServersTransport CRD + IngressRoute.
+
+# SPIKE ONLY: API/debug on the internal admin port (not exposed on the LoadBalancer; use port-forward).
+api:
+  insecure: true
+  dashboard: true
+
+ports:
+  web:
+    exposedPort: 80
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    exposedPort: 443
+
+log:
+  level: INFO
+  format: json
+
+accessLog:
+  enabled: true
+  format: json
+  fields:
+    headers:
+      defaultMode: drop
+      names:
+        User-Agent: keep
+        Referer: keep
+
+# NOTE: no tlsOptions. The ingress-nginx provider generates per-host TLS options and ignores the default
+# TLSOption (traefik/traefik#14550), so ssl-protocols/ssl-ciphers cannot be enforced here; the chart's own
+# `default` TLSOption also collides between two releases in one namespace. See docs/plans/ingress-migration.md.
+
+service:
+  annotations:
+    metallb.io/loadBalancerIPs: "192.168.1.222"   # spike VIP; production VIP is .220
+  spec:
+    type: LoadBalancer
+    externalTrafficPolicy: Cluster
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 90Mi
+  limits:
+    memory: 256Mi

@@ -163,6 +163,13 @@ obs-query ingress-status 24h
 
 **Interpretation**: Baseline is mostly 200/304. High 429 = rate limiting active. High 5xx = backend issues. High 403 = auth/WAF blocking. High 499 = client disconnects (often bots).
 
+### `traefik-requests [window] [limit] [path-regex]`
+```bash
+obs-query traefik-requests 24h 50                      # 4xx/5xx through the Traefik external controller
+obs-query traefik-requests 7d 100 '/\\.(env|git)'       # probe paths, any status
+```
+Reads `log_type:traefik_access` (JSON access log parsed by Vector into `traefik.*`). Replaces `ingress-errors` / `modsecurity` once Traefik is the live controller; include `traefik.request_User-Agent` to spot scanners. A recurring pattern here is the input for a router-rule block (see docs/04-networking.md, WAF decision record).
+
 ### `ingress-errors [window] [limit]`
 ```
 obs-query ingress-errors 1h 20

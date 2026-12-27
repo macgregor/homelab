@@ -1,0 +1,17 @@
+repositories:
+- name: traefik
+  url: https://traefik.github.io/charts
+helmDefaults:
+  historyMax: 2   # keep Helm release history short: large release Secrets are slow to prune in the datastore (see docs/08-maintenance.md)
+  createNamespace: true
+releases:
+- name: traefik-internal
+  chart: ../.chart/traefik
+  hooks:
+  - events: ["prepare"]
+    showlogs: true
+    command: ../trim-chart.sh
+    args: ["43.4.0"]
+  namespace: traefik
+  values:
+  - ./helm-values.yml
