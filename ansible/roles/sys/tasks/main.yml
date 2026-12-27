@@ -46,6 +46,19 @@
     key: https://dl.fedoraproject.org/pub/epel/RPM-GPG-KEY-EPEL-9
     state: present
 
+# The Pi kernel and firmware live on the FAT /boot partition and come from the Rocky image, not dnf.
+# On 2026-12-20 dnf-automatic installed kernel-rpi-firmware (which obsoletes raspberrypi2-firmware):
+# it writes to /boot/efi, deleted the old firmware from the /boot root, and bricked both nodes at the
+# next reboot. Kernel/firmware changes happen by reflashing an image, never through dnf.
+- name: Exclude Raspberry Pi kernel and firmware packages from dnf
+  community.general.ini_file:
+    path: /etc/dnf/dnf.conf
+    section: main
+    option: exclude
+    value: "kernel-rpi* raspberrypi2-*"
+    no_extra_spaces: true
+    mode: "0644"
+
 - name: "Install system packages"
   tags: [ slow ]
   dnf:
