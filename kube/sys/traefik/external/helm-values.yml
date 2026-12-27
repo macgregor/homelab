@@ -1,7 +1,7 @@
-# SPIKE: Traefik as replacement for ingress-nginx (external class).
+# Traefik replacing ingress-nginx (external class), Phase 1: ingress-nginx provider on existing Ingress objects.
 # Serves existing Ingress objects of class nginx-external via the ingress-nginx provider.
 # https://github.com/traefik/traefik-helm-chart
-# Test VIP .222 during the spike; cut over to .220 only after verification.
+# Production VIP .220. Cutover order: park ingress-nginx-external on .235 first (it must release the VIP), then sync this release.
 # See docs/plans/ingress-migration.md.
 
 deployment:
@@ -18,7 +18,7 @@ providers:
   kubernetesIngress:
     enabled: false
   kubernetesCRD:
-    enabled: true            # Middleware, ServersTransport, TLSOption
+    enabled: false           # nothing needs IngressRoute/Middleware in Phase 1 (UA block list dropped with the WAF)
     allowCrossNamespace: false
   kubernetesIngressNGINX:
     enabled: true
@@ -35,12 +35,7 @@ providers:
     proxySendTimeout: 60
 
 # NOTE: chart-level `serversTransport` (backend TLS min/max/ciphers) does NOT apply to backends created by the
-# ingress-nginx provider (measured 2026-12-27); DSM backend TLS must use a ServersTransport CRD + IngressRoute.
-
-# SPIKE ONLY: API/debug on the internal admin port (not exposed on the LoadBalancer; use port-forward).
-api:
-  insecure: true
-  dashboard: true
+# ingress-nginx provider (measured 2026-12-27); DSM rides the provider Ingress in Phase 1 (TLS1.3/AES to the NAS, accepted) and moves to BackendTLSPolicy in Phase 2.
 
 ports:
   web:
@@ -74,7 +69,7 @@ accessLog:
 
 service:
   annotations:
-    metallb.io/loadBalancerIPs: "192.168.1.222"   # spike VIP; production VIP is .220
+    metallb.io/loadBalancerIPs: "192.168.1.220"
   spec:
     type: LoadBalancer
     externalTrafficPolicy: Cluster

@@ -1,7 +1,7 @@
-# SPIKE: Traefik as replacement for ingress-nginx (internal class).
+# Traefik replacing ingress-nginx (internal class), Phase 1: ingress-nginx provider on existing Ingress objects.
 # Serves existing Ingress objects of class nginx-internal via the ingress-nginx provider.
 # https://github.com/traefik/traefik-helm-chart
-# Test VIP .223 during the spike; cut over to .221 only after verification.
+# Production VIP .221. Cutover order: park ingress-nginx-internal on .234 first (it must release the VIP), then sync this release.
 # See docs/plans/ingress-migration.md.
 
 deployment:
@@ -18,7 +18,7 @@ providers:
   kubernetesIngress:
     enabled: false
   kubernetesCRD:
-    enabled: true            # Middleware, ServersTransport, TLSOption
+    enabled: false           # nothing needs IngressRoute/Middleware in Phase 1 (UA block list dropped with the WAF)
     allowCrossNamespace: false
   kubernetesIngressNGINX:
     enabled: true
@@ -33,11 +33,6 @@ providers:
     proxyRequestBuffering: true
     proxyReadTimeout: 60
     proxySendTimeout: 60
-
-# SPIKE ONLY: API/debug on the internal admin port (not exposed on the LoadBalancer; use port-forward).
-api:
-  insecure: true
-  dashboard: true
 
 ports:
   web:
@@ -65,7 +60,7 @@ accessLog:
 
 service:
   annotations:
-    metallb.io/loadBalancerIPs: "192.168.1.223"   # spike VIP; production VIP is .221
+    metallb.io/loadBalancerIPs: "192.168.1.221"
   spec:
     type: LoadBalancer
     externalTrafficPolicy: Cluster

@@ -34,7 +34,7 @@ controller:
 
   service:
     annotations:
-      metallb.io/loadBalancerIPs: "192.168.1.221"
+      metallb.io/loadBalancerIPs: "192.168.1.234"   # PARKED for Traefik cutover (was .221); Phase 3 removes this release
     external:
       enabled: true
 

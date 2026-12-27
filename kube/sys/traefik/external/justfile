@@ -1,0 +1,14 @@
+TRAEFIK_EXTERNAL_REPLICAS := env_var_or_default("TRAEFIK_EXTERNAL_REPLICAS", "1")
+
+traefik-external-deploy:
+    helmfile --file ./sys/traefik/external/helmfile.yaml apply
+
+traefik-external-remove:
+    helmfile --file ./sys/traefik/external/helmfile.yaml destroy || true
+
+traefik-external-debug: (_kube-debug "traefik-external" "traefik" "app.kubernetes.io/instance=traefik-external-traefik")
+traefik-external-logs: (_kube-logs "traefik-external" "traefik" "app.kubernetes.io/instance=traefik-external-traefik")
+traefik-external-stop: (_kube-stop "traefik" "deployment/traefik-external")
+traefik-external-start: (_kube-start "traefik" "deployment/traefik-external" TRAEFIK_EXTERNAL_REPLICAS)
+traefik-external-restart: (_kube-restart "traefik" "deployment/traefik-external")
+traefik-external-status: (_kube-status "traefik-external" "traefik" "app.kubernetes.io/instance=traefik-external-traefik")
