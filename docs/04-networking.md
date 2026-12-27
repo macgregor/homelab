@@ -1,10 +1,10 @@
 ---
 name: networking
 description: >
-  Load this document when working with MetalLB, ingress controllers, DNS configuration,
+  Load this document when working with MetalLB, Gateway API ingress (Traefik), DNS configuration,
   TLS setup, Cloudflare integration, network topology, traffic flow, or external access.
 categories: [kubernetes, networking, infrastructure]
-tags: [metallb, ingress, dns, tls, cloudflare, network-topology, load-balancer]
+tags: [metallb, ingress, gateway-api, traefik, dns, tls, cloudflare, network-topology, load-balancer]
 related_docs:
   - docs/00-getting-started.md
   - docs/02-rpis-and-k3s.md
@@ -14,7 +14,7 @@ complexity: advanced
 
 # Networking
 
-This document covers network topology, DNS architecture, load balancing, ingress routing, TLS, and authentication for the homelab. For the hardware overview, see [Getting Started](00-getting-started.md). For k3s server flags that disable built-in networking components, see [RPis and k3s](02-rpis-and-k3s.md#why-k3s).
+This document covers network topology, DNS architecture, load balancing, ingress routing (Gateway API on Traefik), and TLS for the homelab. For the hardware overview, see [Getting Started](00-getting-started.md). For k3s server flags that disable built-in networking components, see [RPis and k3s](02-rpis-and-k3s.md#why-k3s).
 
 ## Network Topology
 
@@ -94,9 +94,9 @@ k3s's bundled CoreDNS handles in-cluster DNS (`cluster.local`). It forwards unkn
 
 ### Router Static DNS (LAN Split-Horizon)
 
-The router maintains static DNS entries that map `*.matthew-stratton.me` domains to their MetalLB IPs. These entries are managed by `scripts/homelab-sync-dns.sh`, which scans Ingress resources and writes to `ansible/inventory/group_vars/router.yaml`. Apply with `cd ansible && ansible-playbook mikrotik-configure.yml`.
+The router maintains static DNS entries that map `*.matthew-stratton.me` domains to their MetalLB IPs. These entries are managed by `scripts/homelab-sync-dns.sh`, which scans `HTTPRoute` resources (hostnames and the parent Gateway) and writes to `ansible/inventory/group_vars/router.yaml`. Apply with `cd ansible && ansible-playbook mikrotik-configure.yml`.
 
-The `router_dns_hosts` list supports manually-added entries above the `# auto-managed below` marker. The sync script preserves these and only replaces entries below the marker. This is used for services that need split-horizon DNS but aren't Ingress resources (e.g., `relay.matthew-stratton.me` for the Syncthing relay).
+The `router_dns_hosts` list supports manually-added entries above the `# auto-managed below` marker. The sync script preserves these and only replaces entries below the marker. This is used for services that need split-horizon DNS but aren't HTTPRoutes (e.g., `relay.matthew-stratton.me` for the Syncthing relay).
 
 Internal services have no public DNS records. LAN clients resolve them via the router (which is the DHCP-pushed DNS server). Pods resolve them via CoreDNS -> router forwarding.
 
@@ -104,7 +104,7 @@ Internal services have no public DNS records. LAN clients resolve them via the r
 
 Split-horizon DNS entries use CNAME records pointing to `.homelab` targets rather than direct A records. This works around Cloudflare's HTTPS Resource Records (RFC 9460).
 
-**The problem**: Cloudflare automatically serves HTTPS RRs for proxied domains containing `ipv4hint`/`ipv6hint` fields that point to Cloudflare's proxy IPs. Modern browsers (Firefox, Chrome) query for HTTPS RRs and prefer these hints over A/AAAA records. RouterOS cannot create static HTTPS RR entries (it only supports A, AAAA, CNAME, FWD, MX, NS, NXDOMAIN, SRV, TXT), so HTTPS RR queries pass through to upstream DNS and return Cloudflare's hints -- bypassing split-horizon DNS entirely. The browser connects to Cloudflare instead of the local ingress.
+**The problem**: Cloudflare automatically serves HTTPS RRs for proxied domains containing `ipv4hint`/`ipv6hint` fields that point to Cloudflare's proxy IPs. Modern browsers (Firefox, Chrome) query for HTTPS RRs and prefer these hints over A/AAAA records. RouterOS cannot create static HTTPS RR entries (it only supports A, AAAA, CNAME, FWD, MX, NS, NXDOMAIN, SRV, TXT), so HTTPS RR queries pass through to upstream DNS and return Cloudflare's hints -- bypassing split-horizon DNS entirely. The browser connects to Cloudflare instead of the local gateway.
 
 **The fix**: Each hostname is a CNAME to a `.homelab` target that only exists on the router:
 
@@ -120,7 +120,7 @@ Three CNAME targets cover all services:
 
 | Target | IP | Used by |
 |--------|----|---------|
-| `ingress-external.homelab` | 192.168.1.220 | Internet-facing services (jellyfin, seerr) |
+| `ingress-external.homelab` | 192.168.1.220 | Internet-facing services (jellyfin, seerr, synology) |
 | `ingress-internal.homelab` | 192.168.1.221 | LAN-only services (grafana, sonarr, etc.) |
 | `syncthing-relay.homelab` | 192.168.1.233 | Syncthing relay |
 
@@ -180,13 +180,13 @@ Configuration:
 - **Mode**: L2Advertisement
 - **Chart**: Bitnami MetalLB via Helmfile (`kube/sys/metallb/helmfile.yaml`)
 
-Services request a specific IP from the pool using `spec.loadBalancerIP` in their Service definition. The pool must not overlap with the router's DHCP range.
+Services request a specific IP from the pool with the `metallb.io/loadBalancerIPs` annotation on the Service. The pool must not overlap with the router's DHCP range.
 
 Current allocations include `192.168.1.220` (traefik-external), `192.168.1.221` (traefik-internal), and `192.168.1.233` (syncthing-relay). See individual app `network.yml` files for the full list.
 
 ## Ingress (Gateway API on Traefik)
 
-Traffic enters through two self-managed Traefik releases acting as Gateway API controllers (replaced ingress-nginx, which was archived upstream, in 2026-12; the migration record is in [ingress-nginx and k3s Upgrades](10-ingress-nginx-and-k3s-upgrades.md)). k3s's own packaged Traefik stays disabled (`--disable traefik`): it is a single instance and we need separate external and internal controllers on separate VIPs.
+Traffic enters through two self-managed Traefik releases acting as Gateway API controllers. k3s's own packaged Traefik stays disabled (`--disable traefik`): it is a single instance and we need separate external and internal controllers on separate VIPs.
 
 | | External | Internal |
 | - | -------- | -------- |
@@ -205,9 +205,9 @@ Each release has its own GatewayClass because the class is cluster-scoped and bo
 
 **HTTP to HTTPS.** Done by the Traefik entrypoint (`ports.web.http.redirections` in the helm values), so no HTTP listener or route is needed.
 
-**Request body limits.** Gateway routes have no default limit, so every route carries an explicit `Middleware` (`buffering.maxRequestBodyBytes`) referenced from the HTTPRoute with an `ExtensionRef` filter (needs `providers.kubernetesCRD.enabled`). Defaults follow the old nginx default: 1 MiB per app, raised for jellyfin and mealie (20 MiB) and foundry-vtt (32 MiB). **synology-dsm deliberately has no limit** because DSM is a file manager. Raise a limit by editing the Middleware in that app's `network.yml` when a legitimate upload needs it.
+**Request body limits.** Gateway routes have no default limit, so every route carries an explicit `Middleware` (`buffering.maxRequestBodyBytes`) referenced from the HTTPRoute with an `ExtensionRef` filter (needs `providers.kubernetesCRD.enabled`). Default: 1 MiB per app, raised for jellyfin and mealie (20 MiB) and foundry-vtt (32 MiB). **synology-dsm deliberately has no limit** because DSM is a file manager. Raise a limit by editing the Middleware in that app's `network.yml` when a legitimate upload needs it.
 
-**Timeouts.** Nothing to configure: Traefik applies no read timeout to silent backend responses or idle websockets (tested to 200 s), so the old nginx `proxy-read-timeout: 3600` annotations have no equivalent (jellyfin, syncthing-relay, DSM).
+**Timeouts.** Nothing to configure: Traefik applies no read timeout to silent backend responses or idle websockets (tested to 200 s), so long-lived requests (jellyfin streams, the syncthing GUI websocket, DSM) need no timeout settings.
 
 **Client IP.** Traffic arrives through Cloudflare's reverse proxy, so the TCP peer is a Cloudflare address (or the node, after kube-proxy SNAT with `externalTrafficPolicy: Cluster`). The real client is only in `X-Forwarded-For` / `CF-Connecting-IP`; proxy protocol is not used and nothing at the cluster level depends on the real client IP.
 
@@ -223,31 +223,13 @@ The RPi 4B's Cortex-A72 CPU lacks hardware AES acceleration (ARMv8 crypto extens
 | AES-128-GCM | ~77 MB/s |
 | AES-256-GCM | ~65 MB/s |
 
-DSM speaks HTTPS on port 5001, and left alone the NAS and Traefik negotiate TLS 1.3 with AES-256-GCM, the slowest option here. `kube/app/synology-dsm/network.yml` therefore has a `BackendTLSPolicy` on the Service with `traefik.io/tls-min-version`/`tls-max-version: VersionTLS12` and a ChaCha20-only `tls-cipher-suites`. It also validates the NAS certificate (`validation.hostname` + `wellKnownCACertificates: System`), which works because DSM serves a Let's Encrypt cert for `synology.matthew-stratton.me` (see [Synology DSM TLS](#synology-dsm-tls-acmesh)). **A valid NAS cert is therefore required**: if the acme.sh renewal breaks, DSM returns 500 from Traefik (`x509: certificate has expired` in the Traefik log). The old nginx setup skipped verification and hid an expired cert for 11 months (2026-12 incident below). Traefik's Gateway provider supports no other way to pass a ServersTransport to a Service backend (only `traefik.io/service.nativelb` is a Service annotation).
+DSM speaks HTTPS on port 5001, and left alone the NAS and Traefik negotiate TLS 1.3 with AES-256-GCM, the slowest option here. `kube/app/synology-dsm/network.yml` therefore has a `BackendTLSPolicy` on the Service with `traefik.io/tls-min-version`/`tls-max-version: VersionTLS12` and a ChaCha20-only `tls-cipher-suites`. It also validates the NAS certificate (`validation.hostname` + `wellKnownCACertificates: System`), which works because DSM serves a Let's Encrypt cert for `synology.matthew-stratton.me` (see [Synology DSM TLS](#synology-dsm-tls-acmesh)). **A valid NAS cert is therefore required**: if the acme.sh renewal breaks, DSM returns 500 from Traefik (`x509: certificate has expired` in the Traefik log). Traefik's Gateway provider supports no other way to pass a ServersTransport to a Service backend (only `traefik.io/service.nativelb` is a Service annotation).
 
-### Web application firewall (decision record)
+### Web application firewall
 
-Recorded so the decision can be revisited without redoing the research.
+There is **no in-cluster WAF**. Cloudflare and the router firewall are the first line of defence (bot and user-agent filtering belongs in Cloudflare rules). Every request is logged by Traefik (path, status, host, client, User-Agent) and shipped to VictoriaLogs for the external class (`log_type:traefik_access`, fields under `traefik.*`, see [Observability](06-observability.md)), so probe patterns (`/.env`, `/.git/config`) can be reviewed with `obs-query traefik-requests`. A pattern worth blocking becomes a Cloudflare custom rule at the edge, or, if it must be blocked in-cluster, a high-priority router matching the path or header.
 
-**What existed (ingress-nginx, until 2026-12):** ModSecurity with OWASP CRS on the external controller only, in `DetectionOnly` mode (nothing is blocked). Over a 14-day window it logged 20 events, all rule 930130 (restricted file access) for `/.env` and `/.git/config` probes against jellyfin and seerr, all of which already returned 404 or 307. The only other control was a user-agent block list, which was a WAF-style feature and is dropped along with it. Cloudflare and the router firewall are the real first line of defense (bot and user-agent filtering belongs in Cloudflare rules).
-
-**Decision (2026-12): the replacement ingress controller (Traefik) is run without a WAF.** The per-request access log (path, status, host, client, User-Agent) is shipped to VictoriaLogs (`log_type:traefik_access`, fields under `traefik.*`) so probe patterns can still be reviewed, and a pattern worth blocking becomes a Cloudflare rule at the edge (or, if it must be blocked in-cluster, a high-priority Traefik router matching the path or header that routes to `noop@internal`, proven during the spike).
-
-**Why it was dropped:** the candidate replacement (Traefik) has no usable open-source ModSecurity/CRS path that fits a 4GB/8GB Pi cluster:
-
-| Approach | Result |
-| -------- | ------ |
-| Traefik's built-in `modsec` option | Requires commercial Traefik Hub |
-| Coraza WASM plugin (`coraza-http-wasm-traefik`) | Works and can flip from log-only to blocking with no restart, but the WASM filter is instantiated **per router**: ~905Mi for ~20 routers on the internal instance, ~435Mi for only the 3 external hosts. Not viable. It also bundles no CRS (rules are hand-written SecLang). |
-| One shared WAF pod + forwarding plugin (`madebymode/traefik-modsecurity-plugin` with the `owasp/modsecurity-crs` nginx image) | **Works and is the design to use if a WAF is wanted again.** Traefik stayed at ~33Mi and the WAF pod at ~32Mi. Full CRS 4.x; `MODSEC_RULE_ENGINE=DetectionOnly` logs (audit log is JSON on the pod's stdout) and `=On` blocks (403) after a pod restart. |
-
-**Limitations of the shared-WAF design (if revisited):**
-- Adds about 57ms per request on the Pi, so use it on the external class only.
-- WAF pod down means every request through the controller returns 502 (no fail-open seen); run 2 replicas.
-- The plugin's `maxBodySize` is a hard cap (a 19MB POST got 413 with a 10MB cap); set it at or above the largest legitimate upload.
-- It attaches at the entrypoint, so exempting a host (DSM used to opt out of ModSecurity) needs a separate entrypoint or a WAF-side exclusion.
-- A WAF has to be an entrypoint middleware; per-route attachment would instantiate it per router (the memory problem above).
-- Use the dated image tag (`owasp/modsecurity-crs:<version>-nginx-<date>`); the bare version tag does not exist.
+Why not run one: open-source Traefik has no usable ModSecurity/CRS path that fits a Pi cluster. The built-in `modsec` option needs commercial Traefik Hub. The Coraza WASM plugin instantiates the filter per router (~435Mi for just the 3 external hosts). The workable design, if a WAF is wanted again, is one shared WAF pod (`owasp/modsecurity-crs`, dated nginx tag) plus the `madebymode/traefik-modsecurity-plugin` as an entrypoint middleware: about 33Mi in Traefik and 32Mi for the WAF, `MODSEC_RULE_ENGINE=DetectionOnly` to log and `On` to block. Its limits: about 57ms added per request (external class only), every request returns 502 while the WAF pod is down (run 2 replicas), the plugin's `maxBodySize` is a hard cap that must exceed the largest legitimate upload, and exempting one host (DSM) needs a separate entrypoint or a WAF-side exclusion.
 
 The Syncthing GUI (`syncthing.matthew-stratton.me`) is served by the internal Gateway for LAN-only access to the always-on sync node's web interface.
 
@@ -255,13 +237,13 @@ The Syncthing GUI (`syncthing.matthew-stratton.me`) is served by the internal Ga
 
 ### Kubernetes TLS (cert-manager)
 
-[cert-manager](https://cert-manager.io/) automates TLS certificate issuance for Kubernetes ingresses. It uses LetsEncrypt with Cloudflare DNS-01 challenges -- no HTTP-01 challenge is needed since DNS validation works regardless of whether the service is internet-accessible.
+[cert-manager](https://cert-manager.io/) automates TLS certificate issuance for the Gateway listeners (its gateway-shim is enabled with `enableGatewayAPI`). It uses LetsEncrypt with Cloudflare DNS-01 challenges -- no HTTP-01 challenge is needed since DNS validation works regardless of whether the service is internet-accessible.
 
 Two ClusterIssuers are configured:
 - **`letsencrypt`** -- Production issuer, used by default
 - **`letsencrypt-staging`** -- For testing (avoids rate limits)
 
-The default issuer is set in cert-manager's Helm values (`defaultIssuerName: letsencrypt`), so ingresses get TLS certificates automatically without explicit annotations. Ingresses that need staging certs override with `cert-manager.io/cluster-issuer: "letsencrypt-staging"`.
+Each Gateway names its issuer in a `cert-manager.io/cluster-issuer` annotation (production `letsencrypt` for the `internal` and `external` Gateways; the demo Gateways use `letsencrypt-staging`). The `defaultIssuerName` in cert-manager's Helm values only applies to legacy Ingress objects, of which there are none.
 
 Cloudflare API credentials (`CF_EMAIL`, `CF_API_KEY`) are injected via `envsubst` from `.envrc` into the ClusterIssuer manifests during deployment.
 
@@ -269,21 +251,21 @@ Configuration lives in `kube/sys/cert-manager/`.
 
 ### Synology DSM TLS (acme.sh)
 
-The Synology NAS has its own LetsEncrypt certificate for the DSM web UI, managed separately from cert-manager using [acme.sh](https://github.com/acmesh-official/acme.sh) with Cloudflare DNS validation.
+The Synology NAS has its own LetsEncrypt certificate for the DSM web UI, managed separately from cert-manager using [acme.sh](https://github.com/acmesh-official/acme.sh) with Cloudflare DNS validation. Traefik validates this certificate on its backend connection (see [Backend TLS to the NAS](#backend-tls-to-the-nas-arm--chacha20)), so an expired NAS cert makes `synology.matthew-stratton.me` return 500.
 
-A scheduled task in DSM Control Panel periodically runs a renewal script:
+A weekly scheduled task in DSM Control Panel (run as `root`) executes the renewal script:
 
-- **Script**: `/var/services/homes/certadmin/cert-renew.sh`, source in `kube/app/synology-dsm/cert-renew.sh`; secrets in `cert-renew.env` next to it (Cloudflare API token, DSM password)
-- **Synology user**: `certadmin` -- a dedicated DSM user the script uses to update the certificate in DSM
-- **Scheduled task**: Runs as the `root` system user
-- **Cloudflare auth**: The script needs a [Cloudflare API token](https://github.com/acmesh-official/acme.sh/wiki/dnsapi#dns_cf) -- if renewal breaks, this is the most likely cause
+- **Script**: `/var/services/homes/certadmin/cert-renew.sh` on the NAS; the source of truth is `kube/app/synology-dsm/cert-renew.sh` (push it with `just synology-dsm-cert-script-deploy`). It renews when acme.sh says a renewal is due, then deploys to DSM whenever the certificate DSM holds (`/usr/syno/etc/certificate/_archive/Rf2imn/cert.pem`) differs from acme.sh's, so a failed deploy is retried on the next run. Output is appended to `cert-renew.log` next to the script (last 200 lines kept).
+- **Secrets**: not in git. They live only on the NAS in `cert-renew.env` (mode 600): the Cloudflare API token, the DSM `certadmin` user and password, and the target certificate name.
+- **Synology user**: `certadmin`, a dedicated DSM user the deploy step uses to upload the certificate.
+- **Cloudflare auth**: a [Cloudflare API token](https://github.com/acmesh-official/acme.sh/wiki/dnsapi#dns_cf); if renewal breaks, this is the most likely cause.
 
-**2026-12 incident:** DSM served a cert that expired 2026-01-10 for ~11 months (undetected: ingress-nginx ran with `proxy-ssl-verify: off`; it surfaced when a validating `BackendTLSPolicy` in the Gateway API spike rejected the backend). acme.sh had been renewing fine (new cert on disk 2026-11-01) but the `--deploy` into DSM had not taken effect since the last manual run on 2025-10-12; the exact failure was never captured (no logging). Running the deploy step by hand succeeded, so credentials and the DSM API were fine. The script is now version-controlled at `kube/app/synology-dsm/cert-renew.sh` (push with `just synology-dsm-cert-script-deploy`, test with `synology-dsm-cert-script-run`, read the log with `synology-dsm-cert-log`, check expiry with `synology-dsm-cert-status`; credentials are NOT in git, they live only on the NAS in `/var/services/homes/certadmin/cert-renew.env`, mode 600). The script `cert-renew.sh` was rewritten to renew when due and then deploy whenever the cert in DSM (`/usr/syno/etc/certificate/_archive/Rf2imn/cert.pem`) differs from acme.sh's, appending output to `/var/services/homes/certadmin/cert-renew.log` (last 200 lines kept). Previous version kept as `cert-renew.sh.pre-2026-12-27`. The next scheduled renewal (due 2026-12-30) is the first real exercise of the new script: check the log afterwards. Do not rely on the old `renew && deploy` chain: acme.sh exits 2 when not yet due, which skips the deploy.
+Recipes (run from `kube/`; the NAS SSH key must be loaded in the agent, `ssh-add ~/.ssh/macgregor.id_rsa`): `just synology-dsm-cert-status` (expiry of the cert DSM serves), `synology-dsm-cert-log` (recent runs), `synology-dsm-cert-script-run` (run the script now; a no-op unless a renewal is due or DSM's cert is stale).
 
 Troubleshooting:
-- Check `/var/services/homes/certadmin/cert-renew.log` first (script output of the last runs)
-- Add `--debug 2` to the acme.sh commands in the renewal script for verbose output
-- SSH access requires `sudo su` to interact with the scheduled task or script
+- Read `cert-renew.log` first. Output like `Skipping. Next renewal time is: ...` with `renew exit code: 2` is normal between renewals.
+- Add `--debug 2` to the acme.sh commands in the script for verbose output.
+- SSH access requires `sudo su` to interact with the scheduled task or script.
 - Upgrade acme.sh (as root): `/usr/local/share/acme.sh/acme.sh --force --upgrade --nocron --home /usr/local/share/acme.sh`
 
 Reference: [Synology DSM 7 with LetsEncrypt and DNS Challenge](https://dr-b.io/post/Synology-DSM-7-with-Lets-Encrypt-and-DNS-Challenge)

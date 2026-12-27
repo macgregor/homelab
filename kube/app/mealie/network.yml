@@ -44,7 +44,7 @@ metadata:
     app.kubernetes.io/name: mealie
 spec:
   buffering:
-    maxRequestBodyBytes: 20971520   # was nginx proxy-body-size 20m; without a limit Gateway routes accept any size
+    maxRequestBodyBytes: 20971520   # raised cap (20 MiB); without a limit Gateway routes accept any size
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

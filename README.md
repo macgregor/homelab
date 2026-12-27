@@ -31,13 +31,13 @@ just deploy-all       # Everything
 2. [Infrastructure Provisioning](docs/01-infrastructure-provisioning.md) -- Ansible provisioning of MikroTik router and Raspberry Pis.
 3. [RPis and k3s](docs/02-rpis-and-k3s.md) -- Kubernetes cluster topology and k3s configuration.
 4. [Persistence](docs/03-persistence.md) -- Synology NAS setup and Kubernetes storage configuration.
-5. [Networking](docs/04-networking.md) -- Network topology, DNS, MetalLB, ingress controllers, TLS, and authentication.
+5. [Networking](docs/04-networking.md) -- Network topology, DNS, MetalLB, Gateway API ingress (Traefik), and TLS.
 6. [Security](docs/05-security.md) -- Authentication and access control.
 7. [Observability](docs/06-observability.md) -- Logging and monitoring stack.
 8. [Media Playback Hardware](docs/07-media-playback-hardware.md) -- Media playback chain, device configuration, and audio/video troubleshooting.
 9. [Maintenance](docs/08-maintenance.md) -- k3s upgrades and cluster maintenance procedures.
 10. [Syncthing Hub](docs/09-syncthing-hub.md) -- Private relay server, always-on sync node, and client configuration.
-11. [ingress-nginx and k3s Upgrades](docs/10-ingress-nginx-and-k3s-upgrades.md) -- Record of the ingress-nginx -> Traefik/Gateway API migration (done) and the Kubernetes version upgrade backlog.
+11. [k3s Upgrades](docs/10-k3s-upgrades.md) -- Current state, risks and open questions for upgrading k3s/Kubernetes.
 
 ## Repository Layout
 

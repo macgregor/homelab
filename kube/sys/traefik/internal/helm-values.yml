@@ -1,5 +1,5 @@
-# Traefik, internal class: Gateway API controller for the internal Gateway (VIP 192.168.1.221). Replaced ingress-nginx
-# (retired 2026-12-27, see docs/10-ingress-nginx-and-k3s-upgrades.md and docs/04-networking.md).
+# Traefik, internal class: Gateway API controller for the internal Gateway (VIP 192.168.1.221). Design and operating notes:
+# docs/04-networking.md.
 # https://github.com/traefik/traefik-helm-chart
 # The Gateway object lives in gateway.yml next to this file; HTTPRoutes live in each app's network.yml.
 # Two releases share the namespace, so each has its own GatewayClass (cluster-scoped) and the chart's default Gateway is off.

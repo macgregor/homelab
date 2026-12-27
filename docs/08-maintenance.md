@@ -127,7 +127,7 @@ Read the upstream release notes for every version between current and target, no
 | 0 | Patch/minor, no migration | Bump, apply, check pod Ready and logs |
 | 1 | Minor/major with a caveat (stepped path, one-way index, chart breaking changes) | Back up, `helm template` first, bump one step at a time |
 | 2 | Major with a one-way data migration (the *arr apps, Jellyfin, Mealie) | **Cold** backup (scale to 0, then tar), one app at a time, verify before the next |
-| 3 | Not a bump (Traefik/Gateway API, k3s) | Traefik chart: bump `trim-chart.sh` args and the helmfiles together; k3s: see `docs/10-ingress-nginx-and-k3s-upgrades.md` |
+| 3 | Not a bump (Traefik/Gateway API, k3s) | Traefik chart: bump `trim-chart.sh` args and the helmfiles together; k3s: see [k3s Upgrades](10-k3s-upgrades.md) |
 
 Order: system infrastructure, then observability, then media/apps. Do not batch Tier 1/2 items.
 
@@ -158,7 +158,7 @@ Do not use `kubectl wait --for=delete -l app.kubernetes.io/name=<app>`: the labe
 ### 4. Applying
 
 - **Plain manifests:** edit the tag, `kubectl apply -f`, `kubectl rollout status`, read logs for migration errors.
-- **Helm charts:** run `helmfile sync` from the app directory (with `.envrc` loaded). `helmfile apply` needs the `helm-diff` plugin, which Helm 4 refuses to install unverified, so `sync` is used; `helm rollback <release> <revision>` is the safety net. Run `helmfile template --skip-deps` first to catch values-schema rejections.
+- **Helm charts:** the `just <app>-deploy` recipes run `helmfile apply`, which needs the `helm-diff` plugin (`helm plugin install https://github.com/databus23/helm-diff`; Helm 4 may require `--verify=false`). Without the plugin, run `helmfile sync` from the app directory (with `.envrc` loaded) instead. `helm rollback <release> <revision>` is the safety net. Run `helmfile template --skip-deps` first to catch values-schema rejections.
 - Limit-sensitive pods: check `kubectl describe pod` for `OOMKilled` after a major bump (Grafana 13 needed more than 200Mi).
 
 ### 5. Verify

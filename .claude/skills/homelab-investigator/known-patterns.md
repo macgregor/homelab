@@ -64,7 +64,7 @@ obs-query pod-restarts kube-system
 
 ## 6. Certificate Expiry
 
-**Symptoms**: HTTPS errors in browsers, 495/496 nginx status codes in ingress logs, cert-manager pod issues.
+**Symptoms**: HTTPS errors in browsers, 495/496 status codes in ingress logs (client cert errors; rare with Traefik, TLS handshake failures show as `tls: ...` lines in the Traefik pod log instead), cert-manager pod issues.
 **Detection**:
 ```
 obs-query ingress-errors 1h     # 495/496 status codes

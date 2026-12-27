@@ -53,7 +53,7 @@ metadata:
     app.kubernetes.io/name: jellyfin
 spec:
   buffering:
-    maxRequestBodyBytes: 20971520   # was nginx proxy-body-size 20m
+    maxRequestBodyBytes: 20971520   # raised cap (20 MiB); default is 1 MiB
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute

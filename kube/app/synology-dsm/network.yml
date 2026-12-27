@@ -45,7 +45,7 @@ spec:
 ---
 # Backend TLS to the NAS (DSM listens on 5001 with a Let's Encrypt cert managed by acme.sh, see docs/04-networking.md).
 # Validated against the system CAs (needs the NAS cert to be valid: kube/app/synology-dsm/cert-renew.sh keeps it so).
-# TLS1.2 + ChaCha20 only: the Pi 4 has no AES acceleration (this replaces nginx's proxy-ssl-protocols/ciphers).
+# TLS1.2 + ChaCha20 only: the Pi 4 has no AES acceleration (applied to the Traefik-to-NAS connection).
 # No body limit on this route on purpose: DSM is a file manager (uploads/downloads must not be capped).
 apiVersion: gateway.networking.k8s.io/v1
 kind: BackendTLSPolicy
