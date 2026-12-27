@@ -8,3 +8,21 @@ synology-dsm-remove:
     kubectl delete -f ./app/synology-dsm/network.yml || true
 
 synology-dsm-status: (_kube-status "synology-dsm" "synology-dsm" "app=synology-dsm")
+
+# Push the renewal script (secrets stay on the NAS in cert-renew.env). Requires the NAS key loaded in the ssh agent.
+synology-dsm-cert-script-deploy:
+    #!/usr/bin/env bash
+    set -e
+    cat ./app/synology-dsm/cert-renew.sh | ssh synology 'sudo tee /var/services/homes/certadmin/cert-renew.sh >/dev/null && sudo chown certadmin:users /var/services/homes/certadmin/cert-renew.sh && sudo chmod 755 /var/services/homes/certadmin/cert-renew.sh'
+    echo "installed; run 'just synology-dsm-cert-script-run' to test"
+
+# Run the renewal script now (no-op unless a renewal is due or DSM's cert differs), then show the log tail.
+synology-dsm-cert-script-run:
+    ssh synology 'sudo sh /var/services/homes/certadmin/cert-renew.sh; echo "exit: $?"; tail -n 15 /var/services/homes/certadmin/cert-renew.log'
+
+synology-dsm-cert-log:
+    ssh synology 'tail -n 60 /var/services/homes/certadmin/cert-renew.log'
+
+# Expiry of the cert DSM serves on :5001
+synology-dsm-cert-status:
+    echo | openssl s_client -connect 192.168.1.200:5001 -servername synology.matthew-stratton.me 2>/dev/null | openssl x509 -noout -subject -startdate -enddate

@@ -291,12 +291,15 @@ The Synology NAS has its own LetsEncrypt certificate for the DSM web UI, managed
 
 A scheduled task in DSM Control Panel periodically runs a renewal script:
 
-- **Script**: `/var/services/homes/certadmin/cert-renew.sh` (contains Cloudflare API tokens)
+- **Script**: `/var/services/homes/certadmin/cert-renew.sh`, source in `kube/app/synology-dsm/cert-renew.sh`; secrets in `cert-renew.env` next to it (Cloudflare API token, DSM password)
 - **Synology user**: `certadmin` -- a dedicated DSM user the script uses to update the certificate in DSM
 - **Scheduled task**: Runs as the `root` system user
 - **Cloudflare auth**: The script needs a [Cloudflare API token](https://github.com/acmesh-official/acme.sh/wiki/dnsapi#dns_cf) -- if renewal breaks, this is the most likely cause
 
+**2026-12 incident:** DSM served a cert that expired 2026-01-10 for ~11 months (undetected: ingress-nginx ran with `proxy-ssl-verify: off`; it surfaced when a validating `BackendTLSPolicy` in the Gateway API spike rejected the backend). acme.sh had been renewing fine (new cert on disk 2026-11-01) but the `--deploy` into DSM had not taken effect since the last manual run on 2025-10-12; the exact failure was never captured (no logging). Running the deploy step by hand succeeded, so credentials and the DSM API were fine. The script is now version-controlled at `kube/app/synology-dsm/cert-renew.sh` (push with `just synology-dsm-cert-script-deploy`, test with `synology-dsm-cert-script-run`, read the log with `synology-dsm-cert-log`, check expiry with `synology-dsm-cert-status`; credentials are NOT in git, they live only on the NAS in `/var/services/homes/certadmin/cert-renew.env`, mode 600). The script `cert-renew.sh` was rewritten to renew when due and then deploy whenever the cert in DSM (`/usr/syno/etc/certificate/_archive/Rf2imn/cert.pem`) differs from acme.sh's, appending output to `/var/services/homes/certadmin/cert-renew.log` (last 200 lines kept). Previous version kept as `cert-renew.sh.pre-2026-12-27`. The next scheduled renewal (due 2026-12-30) is the first real exercise of the new script: check the log afterwards. Do not rely on the old `renew && deploy` chain: acme.sh exits 2 when not yet due, which skips the deploy.
+
 Troubleshooting:
+- Check `/var/services/homes/certadmin/cert-renew.log` first (script output of the last runs)
 - Add `--debug 2` to the acme.sh commands in the renewal script for verbose output
 - SSH access requires `sudo su` to interact with the scheduled task or script
 - Upgrade acme.sh (as root): `/usr/local/share/acme.sh/acme.sh --force --upgrade --nocron --home /usr/local/share/acme.sh`

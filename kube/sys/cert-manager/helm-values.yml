@@ -50,3 +50,11 @@ cainjector:
             operator: In
             values:
             - 'true'
+# Gateway API support (gateway-shim: Certificates created from annotated Gateways). Needed from Phase 2 of
+# docs/plans/ingress-migration.md; requires the Gateway API CRDs. Applied live 2026-12-27 via `kubectl patch`
+# (--enable-gateway-api) because the Helm release Secrets are at the datastore size limit (docs/08-maintenance.md):
+# the next helmfile sync makes this permanent.
+config:
+  apiVersion: controller.config.cert-manager.io/v1alpha1
+  kind: ControllerConfiguration
+  enableGatewayAPI: true
