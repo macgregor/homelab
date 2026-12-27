@@ -1,0 +1,137 @@
+# Internal Gateway (Traefik release traefik-internal, VIP 192.168.1.221). One HTTPS listener per host: cert-manager's
+# gateway-shim creates a Certificate (secret <listener>-tls, in this namespace) per listener from the annotation below.
+# HTTPRoutes live next to their apps (network.yml). HTTP->HTTPS redirect is done by the Traefik entrypoint (helm-values).
+# The old per-Ingress staging issuer for debug.* is gone: the shim uses one issuer per Gateway.
+# TLS policy: TLS1.2 minimum, AEAD suites only (ChaCha20 first: the Pis have no AES acceleration); verified 2026-12-27
+# that this rejects CBC-SHA1. Cipher list only applies to TLS1.2 (TLS1.3 suites are fixed by Go).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: internal
+  namespace: traefik
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+spec:
+  gatewayClassName: traefik-internal
+  listeners:
+  - name: cook
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: cook.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: cook-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: debug
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: debug.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: debug-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: dnd
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: dnd.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: dnd-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: grafana
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: grafana.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: grafana-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: prowlarr
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: prowlarr.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: prowlarr-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: qbittorrent
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: qbittorrent.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: qbittorrent-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: radarr
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: radarr.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: radarr-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: sonarr
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: sonarr.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: sonarr-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: syncthing
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: syncthing.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: syncthing-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: victorialogs
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: victorialogs.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: victorialogs-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+  - name: victoriametrics
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: victoriametrics.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: All}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: victoriametrics-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384

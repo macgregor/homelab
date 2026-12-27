@@ -1,0 +1,10 @@
+# Gateway API CRDs (standard channel). Version must match what Traefik supports (v3.8 docs: v1.7.0).
+# CRDs are cluster-wide and permanent: there is deliberately no remove recipe.
+GATEWAY_API_VERSION := env_var_or_default("GATEWAY_API_VERSION", "v1.7.0")
+
+gateway-api-deploy:
+    kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/{{GATEWAY_API_VERSION}}/standard-install.yaml
+
+gateway-api-status:
+    kubectl get crd | grep gateway.networking.k8s.io
+    kubectl get gatewayclass,gateway -A

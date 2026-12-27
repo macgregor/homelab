@@ -7,6 +7,12 @@
 deployment:
   replicas: 1
 
+gatewayClass:
+  enabled: true
+  name: traefik-internal
+gateway:
+  enabled: false
+
 global:
   sendAnonymousUsage: false
 
@@ -18,8 +24,13 @@ providers:
   kubernetesIngress:
     enabled: false
   kubernetesCRD:
-    enabled: false           # nothing needs IngressRoute/Middleware in Phase 1 (UA block list dropped with the WAF)
+    enabled: true            # Phase 2: Middleware objects used as HTTPRoute ExtensionRef filters (body size limits)
     allowCrossNamespace: false
+  # Phase 2: Gateway API. Own GatewayClass per release (cluster-scoped, two releases share the namespace); our own
+  # Gateway objects live in gateway.yml next to this file, so the chart's default Gateway is off.
+  kubernetesGateway:
+    enabled: true
+    gatewayClass: traefik-internal
   kubernetesIngressNGINX:
     enabled: true
     controllerClass: "k8s.io/ingress-nginx-internal"

@@ -82,6 +82,7 @@ import 'sys/democratic-csi/justfile'
 import 'sys/metallb/justfile'
 import 'sys/ingress-nginx/internal/justfile'
 import 'sys/ingress-nginx/external/justfile'
+import 'sys/gateway-api/justfile'
 import 'sys/traefik/internal/justfile'
 import 'sys/traefik/external/justfile'
 
@@ -94,7 +95,7 @@ import 'observation/grafana/justfile'
 
 # --- Aggregate targets ---
 
-deploy-sys: democratic-csi-deploy cert-manager-deploy metallb-deploy ingress-internal-deploy ingress-external-deploy traefik-internal-deploy traefik-external-deploy victoriametrics-deploy victorialogs-deploy telegraf-deploy telegraf-snmp-deploy kube-state-metrics-deploy grafana-deploy
+deploy-sys: democratic-csi-deploy cert-manager-deploy metallb-deploy ingress-internal-deploy ingress-external-deploy gateway-api-deploy traefik-internal-deploy traefik-external-deploy victoriametrics-deploy victorialogs-deploy telegraf-deploy telegraf-snmp-deploy kube-state-metrics-deploy grafana-deploy
 
 remove-sys: democratic-csi-remove cert-manager-remove metallb-remove traefik-external-remove traefik-internal-remove ingress-internal-remove ingress-external-remove grafana-remove kube-state-metrics-remove telegraf-snmp-remove telegraf-remove victorialogs-remove victoriametrics-remove
 

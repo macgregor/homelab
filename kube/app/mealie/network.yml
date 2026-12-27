@@ -35,30 +35,34 @@ spec:
   type: ClusterIP
   sessionAffinity: ClientIP # multipod deployments: route traffic to the same pod based on ip address
 ---
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: mealie-body-limit
+  namespace: mealie
+  labels:
+    app.kubernetes.io/name: mealie
+spec:
+  buffering:
+    maxRequestBodyBytes: 20971520   # was nginx proxy-body-size 20m; without a limit Gateway routes accept any size
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
 metadata:
   name: mealie
   namespace: mealie
   labels:
     app.kubernetes.io/name: mealie
-  annotations:
-    cert-manager.io/cluster-issuer: "letsencrypt"
-    nginx.ingress.kubernetes.io/proxy-body-size: 20m
 spec:
-  ingressClassName: nginx-internal
-  tls:
-  - hosts:
-    - cook.matthew-stratton.me
-    secretName: mealie-tls
+  parentRefs:
+  - name: internal          # Gateway in sys/traefik/internal/gateway.yml (VIP 192.168.1.221); it owns the listener and TLS cert for this host
+    namespace: traefik
+  hostnames:
+  - cook.matthew-stratton.me
   rules:
-  - host: cook.matthew-stratton.me
-    http:
-      paths:
-      - backend:
-          service:
-            name: mealie
-            port:
-              number: 80
-        path: /
-        pathType: Prefix
+    - filters:
+      - type: ExtensionRef
+        extensionRef: {group: traefik.io, kind: Middleware, name: mealie-body-limit}
+      backendRefs:
+      - name: mealie
+        port: 80

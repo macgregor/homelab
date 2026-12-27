@@ -2,8 +2,10 @@
 #
 # Sync split-horizon DNS records from local Kubernetes ingress definitions.
 #
-# Scans network.yml files in kube/{sys,app,media,observation}/ for Ingress
-# resources, maps ingressClassName to LoadBalancer IPs, and updates the
+# Scans network.yml files in kube/{sys,app,media,observation}/ for HTTPRoute
+# resources (parentRefs[0].name = Gateway "internal"/"external") and, during the
+# Ingress -> Gateway API migration, legacy Ingress resources (ingressClassName),
+# maps them to LoadBalancer IPs, and updates the
 # router static DNS list in ansible/inventory/group_vars/router.yaml.
 #
 # Manual entries placed above the "# auto-managed below" marker in
@@ -40,6 +42,16 @@ fi
 
 # Extract (ip, hostname) pairs from network.yml files using yq.
 scan_ingress_hosts() {
+    # Gateway API: HTTPRoute -> parent Gateway name (internal/external) -> VIP
+    find "${SCAN_DIRS[@]}" -name 'network.yml' \
+        -exec yq eval-all 'select(.kind == "HTTPRoute") | (.spec.parentRefs[0].name + " " + .spec.hostnames[] )' {} \; \
+    | while read -r gateway host; do
+        case "$gateway" in
+            external) echo "$EXTERNAL_IP $host" ;;
+            internal) echo "$INTERNAL_IP $host" ;;
+        esac
+    done
+    # Legacy Ingress (remove with the last Ingress, plan Phase 3)
     find "${SCAN_DIRS[@]}" -name 'network.yml' \
         -exec yq eval-all 'select(.kind == "Ingress") | (.spec.ingressClassName + " " + .spec.rules[0].host)' {} \; \
     | while read -r class host; do
@@ -51,7 +63,7 @@ scan_ingress_hosts() {
 }
 
 # Collect and sort: IP first, then hostname
-ENTRIES=$(scan_ingress_hosts | sort -k1,1 -k2,2)
+ENTRIES=$(scan_ingress_hosts | sort -u -k1,1 -k2,2)
 
 if [[ -z "$ENTRIES" ]]; then
     echo "Error: no ingress hosts found in network.yml files" >&2
