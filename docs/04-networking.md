@@ -233,9 +233,9 @@ The `ssl-ciphers` ConfigMap setting is unrelated -- it controls **client-facing*
 
 Recorded so the decision can be revisited without redoing the research.
 
-**What exists today:** ModSecurity with OWASP CRS on `nginx-external` only, in `DetectionOnly` mode (nothing is blocked). Over a 14-day window it logged 20 events, all rule 930130 (restricted file access) for `/.env` and `/.git/config` probes against jellyfin and seerr, all of which already returned 404 or 307. The only active blocking is a user-agent block list. Cloudflare and the router firewall are the real first line of defense.
+**What exists today:** ModSecurity with OWASP CRS on `nginx-external` only, in `DetectionOnly` mode (nothing is blocked). Over a 14-day window it logged 20 events, all rule 930130 (restricted file access) for `/.env` and `/.git/config` probes against jellyfin and seerr, all of which already returned 404 or 307. The only other control was a user-agent block list, which was a WAF-style feature and is dropped along with it. Cloudflare and the router firewall are the real first line of defense (bot and user-agent filtering belongs in Cloudflare rules).
 
-**Decision (2026-12): the replacement ingress controller is run without a WAF.** The per-request access log (path, status, host, client, User-Agent) is shipped to VictoriaLogs (`log_type:traefik_access`, fields under `traefik.*`) so probe patterns can still be reviewed, and a pattern worth blocking becomes a router rule (the same mechanism as the user-agent block list: a high-priority router matching the path or header that routes to `noop@internal`).
+**Decision (2026-12): the replacement ingress controller is run without a WAF.** The per-request access log (path, status, host, client, User-Agent) is shipped to VictoriaLogs (`log_type:traefik_access`, fields under `traefik.*`) so probe patterns can still be reviewed, and a pattern worth blocking becomes a Cloudflare rule at the edge (or, if it must be blocked in-cluster, a high-priority Traefik router matching the path or header that routes to `noop@internal`, proven during the spike).
 
 **Why it was dropped:** the candidate replacement (Traefik) has no usable open-source ModSecurity/CRS path that fits a 4GB/8GB Pi cluster:
 
