@@ -35,7 +35,7 @@ Several of the bundled components are disabled in favor of separately managed re
 
 | Disabled Component | Replacement | Why |
 | ------------------- | ----------- | --- |
-| Traefik | ingress-nginx | Dual ingress controller setup needed (see [Networking](04-networking.md)) |
+| Traefik (packaged) | Self-managed Traefik (x2, Helm) | The packaged chart is a single instance; we need separate external and internal controllers on separate VIPs (see [Networking](04-networking.md)). Our own releases run Traefik as a Gateway API controller (previously ingress-nginx) |
 | ServiceLB | MetalLB | L2 mode with a dedicated IP pool (see [Networking](04-networking.md)) |
 | Cloud controller | None | No cloud provider |
 

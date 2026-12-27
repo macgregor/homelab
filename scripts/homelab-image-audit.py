@@ -39,7 +39,7 @@ COMPONENTS = [
     ("vector", "vector", "vectordotdev/vector", "v", ""),
     ("kube-state-metrics", "kube-state-metrics", "kubernetes/kube-state-metrics", "v", ""),
     ("cert-manager", "cert-manager-controller", "cert-manager/cert-manager", "v", "one minor at a time"),
-    ("ingress-nginx", "ingress-nginx/controller", "kubernetes/ingress-nginx", "controller-v", "ARCHIVED upstream"),
+    ("traefik", "traefik", "traefik/traefik", "v", "Helm chart pinned in kube/sys/traefik/*/helmfile.yaml and trim-chart.sh args"),
     ("metallb", "metallb/controller", "metallb/metallb", "v", ""),
     ("democratic-csi", "democratic-csi/democratic-csi", "democratic-csi/democratic-csi", "v", ""),
     ("syncthing", "syncthing/syncthing", "syncthing/syncthing", "v", "DB migration, back up first"),

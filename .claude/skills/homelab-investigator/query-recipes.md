@@ -161,22 +161,22 @@ obs-query ingress-status 24h
 ```
 **Output**: Per-status-code `status`, `requests` (count).
 
-**Interpretation**: Baseline is mostly 200/304. High 429 = rate limiting active. High 5xx = backend issues. High 403 = auth/WAF blocking. High 499 = client disconnects (often bots).
+**Interpretation**: Baseline is mostly 200/304. High 5xx = backend issues (500 on synology: expired NAS cert). Status 0 = client disconnects. No WAF, so 403 comes from the apps.
 
 ### `traefik-requests [window] [limit] [path-regex]`
 ```bash
 obs-query traefik-requests 24h 50                      # 4xx/5xx through the Traefik external controller
 obs-query traefik-requests 7d 100 '/\\.(env|git)'       # probe paths, any status
 ```
-Reads `log_type:traefik_access` (JSON access log parsed by Vector into `traefik.*`). Replaces `ingress-errors` / `modsecurity` once Traefik is the live controller; include `traefik.request_User-Agent` to spot scanners. A recurring pattern here is the input for a router-rule block (see docs/04-networking.md, WAF decision record).
+Reads `log_type:traefik_access` (JSON access log parsed by Vector into `traefik.*`). Only the external controller is ingested (the internal one is not). `ingress-status` / `ingress-errors` are shorter views of the same data; include `traefik.request_User-Agent` to spot scanners. A recurring pattern here is the input for a router-rule block (see docs/04-networking.md, WAF decision record).
 
 ### `ingress-errors [window] [limit]`
 ```
 obs-query ingress-errors 1h 20
 ```
-**Output**: Per-request `_time`, `client_ip`, `method`, `path`, `status`, `body_bytes`, `request_time`, `upstream`.
+**Output**: Per-request `_time`, `traefik.ClientHost`, `traefik.RequestHost`, `traefik.RequestMethod`, `traefik.RequestPath`, `traefik.DownstreamStatus`, `traefik.Duration` (ns), `traefik.KubernetesServiceName`.
 
-**Interpretation**: Group by `upstream` to find which backend is failing. Group by `client_ip` to find attack sources. `status 502` + empty upstream = backend unreachable.
+**Interpretation**: Group by `KubernetesServiceName` to find which backend is failing. `ClientHost` is the Cloudflare/node address, not the real client. Status 0 = client closed the connection; 421 = a browser reused a connection for a host with a different cert (harmless, usually right after a cert/Gateway change); 500 on synology = expired NAS certificate.
 
 ### `firewall-drops [window] [limit]`
 ```
@@ -204,18 +204,10 @@ obs-query threat-intel 7d 100   # last week
 - `dst_ip` is the threat-listed destination. Look it up on Spamhaus/abuse.ch for context.
 - Zero results is the expected healthy state. Any hit warrants investigation.
 
-### `modsecurity [window] [limit]`
-```
-obs-query modsecurity 1h 20
-```
-**Output**: Per-event `_time`, `_msg` (raw ModSecurity transaction JSON).
-
-**Interpretation**: Parse `_msg` for rule IDs and matched data. False positives are common; cross-reference with `ingress-errors` to see if requests were actually blocked (403 status).
-
 ### `search-logs <query> [limit]`
 ```
 obs-query search-logs '_msg:~"error"' 20
-obs-query search-logs '_time:1h log_type:access status:502' 50
+obs-query search-logs '_time:1h log_type:traefik_access traefik.DownstreamStatus:502' 50
 ```
 **Output**: Raw log entries matching the LogsQL query.
 

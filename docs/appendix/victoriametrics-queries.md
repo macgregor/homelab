@@ -298,20 +298,17 @@ Escaped quotes `\"` match literal `"` in the log line.
 
 ## Log Query Patterns
 
-### Nginx Access Log Parsing
-Full extract pattern (from security dashboard):
+### Traefik Access Log
+The Traefik access log is JSON, parsed by Vector, so fields are already under `traefik.*` and no `extract` is needed (these are the queries behind the security dashboard):
 ```logsql
-log_type:access stream:stdout
-| extract "<client_ip> <_> <_> [<_>] \"<method> <path> <_>\" <status> <body_bytes> \"<_>\" \"<_>\" <_> <request_time> [<upstream>]" from _msg
-| fields _time, client_ip, method, path, status, body_bytes, request_time, upstream
+log_type:traefik_access
+| fields _time, traefik.ClientHost, traefik.RequestHost, traefik.RequestMethod, traefik.RequestPath, traefik.DownstreamStatus, traefik.Duration, traefik.KubernetesServiceName
 ```
 
 ### Status Code Distribution
 ```logsql
-log_type:access stream:stdout
-| extract "\" <status> <_>" from _msg
-| filter status:~"^[0-9]+$"
-| stats by (status) count() as requests
+log_type:traefik_access
+| stats by (traefik.DownstreamStatus) count() as requests
 ```
 
 ### Firewall Drop Parsing
@@ -328,9 +325,11 @@ _msg:~"firewall,info" _msg:~"threat-intel"
 | fields _time, proto, src_ip, src_port, dst_ip, dst_port, src_mac
 ```
 
-### ModSecurity Events
+### Ingress (Traefik) Access Log
+Fields are under `traefik.*` (`DownstreamStatus`, `RequestHost`, `RequestPath`, `ClientHost`, `Duration` in ns, `KubernetesServiceName`). Only the external controller is ingested.
 ```logsql
-log_type:modsecurity
+log_type:traefik_access traefik.DownstreamStatus:~"^[45]"
+| stats by (traefik.RequestHost, traefik.DownstreamStatus) count() as requests
 ```
 
 ## Naming Conventions

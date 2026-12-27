@@ -48,7 +48,7 @@
     },
     {
       "id": 2,
-      "title": "Ingress Requests",
+      "title": "External Ingress Requests",
       "type": "stat",
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "${DS_VICTORIALOGS}" },
       "gridPos": { "h": 4, "w": 5, "x": 0, "y": 1 },
@@ -56,7 +56,7 @@
         {
           "refId": "A",
           "datasource": { "type": "victoriametrics-logs-datasource", "uid": "${DS_VICTORIALOGS}" },
-          "expr": "log_type:access stream:stdout | stats count() as requests",
+          "expr": "log_type:traefik_access | stats count() as requests",
           "queryType": "stats"
         }
       ],
@@ -84,7 +84,7 @@
         {
           "refId": "A",
           "datasource": { "type": "victoriametrics-logs-datasource", "uid": "${DS_VICTORIALOGS}" },
-          "expr": "log_type:access stream:stdout | extract \"\\\" <status> <_>\" from _msg | filter status:~\"^[45]\" | stats count() as errors",
+          "expr": "log_type:traefik_access traefik.DownstreamStatus:~\"^[45]\" | stats count() as errors",
           "queryType": "stats"
         }
       ],
@@ -299,9 +299,9 @@
         {
           "refId": "A",
           "datasource": { "type": "victoriametrics-logs-datasource", "uid": "${DS_VICTORIALOGS}" },
-          "expr": "log_type:access stream:stdout | extract \"\\\" <status> <_>\" from _msg | filter status:~\"^[0-9]+$\" | stats by (status) count() as requests",
+          "expr": "log_type:traefik_access | stats by (traefik.DownstreamStatus) count() as requests",
           "queryType": "statsRange",
-          "legendFormat": "{{status}}"
+          "legendFormat": "{{traefik.DownstreamStatus}}"
         }
       ],
       "fieldConfig": {
@@ -336,9 +336,9 @@
         {
           "refId": "A",
           "datasource": { "type": "victoriametrics-logs-datasource", "uid": "${DS_VICTORIALOGS}" },
-          "expr": "log_type:access stream:stdout | extract \"] <_> <_> [<upstream>]\" from _msg | filter upstream:~\".+\" | stats by (upstream) count() as requests",
+          "expr": "log_type:traefik_access traefik.KubernetesServiceName:~\".+\" | stats by (traefik.KubernetesServiceName) count() as requests",
           "queryType": "statsRange",
-          "legendFormat": "{{upstream}}"
+          "legendFormat": "{{traefik.KubernetesServiceName}}"
         }
       ],
       "fieldConfig": {
@@ -365,7 +365,7 @@
     },
     {
       "id": 22,
-      "title": "Ingress Access Logs",
+      "title": "External Ingress Access Logs",
       "type": "logs",
       "datasource": { "type": "victoriametrics-logs-datasource", "uid": "${DS_VICTORIALOGS}" },
       "gridPos": { "h": 12, "w": 24, "x": 0, "y": 33 },
@@ -373,7 +373,7 @@
         {
           "refId": "A",
           "datasource": { "type": "victoriametrics-logs-datasource", "uid": "${DS_VICTORIALOGS}" },
-          "expr": "log_type:access stream:stdout | extract \"<client_ip> <_> <_> [<_>] \\\"<method> <path> <_>\\\" <status> <body_bytes> \\\"<_>\\\" \\\"<_>\\\" <_> <request_time> [<upstream>]\" from _msg | fields _time, client_ip, method, path, status, body_bytes, request_time, upstream",
+          "expr": "log_type:traefik_access | fields _time, traefik.ClientHost, traefik.RequestHost, traefik.RequestMethod, traefik.RequestPath, traefik.DownstreamStatus, traefik.Duration, traefik.KubernetesServiceName",
           "maxLines": 100
         }
       ],

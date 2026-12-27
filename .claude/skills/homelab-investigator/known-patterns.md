@@ -97,15 +97,17 @@ obs-query firewall-drops 1h   # volume of drops
 
 ## 9. Ingress Controller Issues
 
-**Symptoms**: 5xx spike in `ingress-status`, ingress-nginx deployment shows `healthy: false`, pods restarting.
+**Symptoms**: 5xx spike in `ingress-status`, a traefik deployment shows `healthy: false`, pods restarting, or a host answers 404/500 from Traefik itself (no `server:` header from the app).
 **Detection**:
 ```
 obs-query ingress-status 1h   # 5xx count
-obs-query deployments ingress-nginx
-obs-query pod-restarts ingress-nginx
+obs-query deployments traefik
+obs-query pod-restarts traefik
+kubectl -n traefik logs deploy/traefik-external --tail=50   # "x509: certificate has expired" = backend cert (DSM) expired
+kubectl get gateway,httproute -A                          # Accepted/Programmed/ResolvedRefs conditions
 ```
 **Impact**: All externally-accessible services return errors. Internal ingress may be affected independently.
-**Remediation**: Check ingress-nginx pod logs. Check for resource pressure on the node running the controller. Restart with `just ingress-nginx-external-restart`.
+**Remediation**: Check the Traefik pod logs and the Gateway/HTTPRoute status conditions (`kubectl describe httproute <name>`; a listener without a ready cert shows `InvalidCertificateRef`). Check for resource pressure on the node running the controller. Restart with `just traefik-external-restart` / `traefik-internal-restart`. DSM returning 500 almost always means the NAS certificate expired: `just synology-dsm-cert-status`, then `just synology-dsm-cert-log` (docs/04-networking.md).
 
 ## 10. Storage Volume Full
 

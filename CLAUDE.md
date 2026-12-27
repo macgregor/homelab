@@ -20,7 +20,7 @@ Load these documents based on the task at hand. Do not load speculatively.
 | `docs/07-media-playback-hardware.md` | Troubleshooting audio/video playback, Shield TV or soundbar configuration, HDMI/ARC issues |
 | `docs/08-maintenance.md` | Upgrading k3s, rotating certificates, or cluster recovery |
 | `docs/09-syncthing-hub.md` | Working with the Syncthing hub deployment, relay server, client setup, or sync connectivity |
-| `docs/10-ingress-nginx-and-k3s-upgrades.md` | Planning the replacement of ingress-nginx (archived upstream) or a k3s/Kubernetes upgrade; backlog of known facts and open questions |
+| `docs/10-ingress-nginx-and-k3s-upgrades.md` | Record of the ingress-nginx -> Traefik/Gateway API migration (done 2026-12) and the backlog for the k3s/Kubernetes upgrade hops |
 | `docs/appendix/mikrotik-routeros.md` | Working with MikroTik router config, RouterOS scripting, or firewall rules |
 | `docs/appendix/media-services.md` | Working with Jellyfin, Sonarr, Radarr, Prowlarr, qBittorrent, Gluetun, Tdarr, Seerr, or Decluttarr |
 | `docs/appendix/grafana-dashboards.md` | Creating, editing, or troubleshooting Grafana dashboards, dashboard JSON, PromQL/MetricsQL queries, or panel configuration |
@@ -72,7 +72,7 @@ app-name/
 ├── namespace.yml      # Namespace
 ├── storage.yml        # PV/PVC definitions
 ├── app-name.yml       # Deployment/StatefulSet
-├── network.yml        # Service/Ingress
+├── network.yml        # Service/HTTPRoute (+ Middleware)
 ├── helmfile.yaml      # If Helm-managed (optional)
 └── helm-values.yml    # Helm values, may use .gotmpl for env var injection
 ```
@@ -84,7 +84,7 @@ app-name/
 Three patterns exist depending on the component:
 
 1. **Plain kubectl** - Most apps. `kubectl apply -f` on YAML files directly.
-2. **Helmfile** - Complex upstream charts (cert-manager, ingress-nginx, victoriametrics). Uses `helmfile apply` with `helm-values.yml`.
+2. **Helmfile** - Complex upstream charts (cert-manager, traefik, victoriametrics). Uses `helmfile apply` with `helm-values.yml`.
 3. **envsubst** - For injecting env vars into plain YAML before `kubectl apply` (used by cert-manager cluster issuers).
 
 `.gotmpl` files use Go template syntax (`{{ requiredEnv "VAR_NAME" | quote }}`) for Helmfile value injection.
@@ -104,7 +104,7 @@ When connecting to any system (RPis, Synology, router, etc.), check `~/.ssh/conf
 
 ## Split-Horizon DNS
 
-When adding, removing, or changing Ingress resources (including `ingressClassName`), run `./scripts/homelab-sync-dns.sh` to regenerate the router static DNS entries. Then deploy: `cd ansible && ansible-playbook mikrotik-configure.yml`.
+When adding, removing, or changing HTTPRoutes (hostnames or the Gateway in `parentRefs`), run `./scripts/homelab-sync-dns.sh` to regenerate the router static DNS entries. Then deploy: `cd ansible && ansible-playbook mikrotik-configure.yml`.
 
 ## Observability Query Capture
 

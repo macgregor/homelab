@@ -14,29 +14,46 @@ spec:
   selector:
     app: kuard
 ---
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+# Demo hosts are not in the shared internal Gateway (sys/traefik/internal/gateway.yml): each demo carries its own small
+# Gateway on the same Traefik instance (class traefik-internal, VIP 192.168.1.221) and uses the staging issuer.
+# Not kept in the DNS sync (scripts/homelab-sync-dns.sh only scans sys/app/media/observation): add a router DNS entry by hand to use it.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
 metadata:
   name: kuard
   namespace: demo
+  labels:
+    app.kubernetes.io/name: kuard
   annotations:
-    cert-manager.io/cluster-issuer: "letsencrypt-staging"
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+spec:
+  gatewayClassName: traefik-internal
+  listeners:
+  - name: https
+    port: 8443              # Traefik websecure entrypoint container port (exposed as 443)
+    protocol: HTTPS
+    hostname: kuard.matthew-stratton.me
+    allowedRoutes: {namespaces: {from: Same}}
+    tls:
+      mode: Terminate
+      certificateRefs: [{name: kuard-tls}]
+      options:
+        traefik.io/tls-min-version: VersionTLS12
+        traefik.io/tls-cipher-suites: TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kuard
+  namespace: demo
   labels:
     app.kubernetes.io/name: kuard
 spec:
-  ingressClassName: nginx-internal
-  tls:
-  - hosts:
-    - kuard.matthew-stratton.me
-    secretName: kuard-tls
+  parentRefs:
+  - name: kuard
+  hostnames:
+  - kuard.matthew-stratton.me
   rules:
-  - host: kuard.matthew-stratton.me
-    http:
-      paths:
-      - backend:
-          service:
-            name: kuard
-            port:
-              number: 80
-        path: /
-        pathType: Prefix
+  - backendRefs:
+    - name: kuard
+      port: 80

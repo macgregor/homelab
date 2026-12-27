@@ -57,7 +57,7 @@ All queries go through `.claude/skills/homelab-investigator/obs-query <command> 
 | Node diagnostics | `cpu`, `memory`, `disk`, `temperature`, `network` |
 | Infrastructure | `router`, `nas`, `nas-storage` |
 | Kubernetes | `pod-restarts`, `resource-pressure`, `deployments`, `node-conditions` |
-| Logs | `ingress-status`, `ingress-errors`, `firewall-drops`, `modsecurity`, `search-logs` |
+| Logs | `ingress-status`, `ingress-errors`, `traefik-requests`, `firewall-drops`, `search-logs` |
 
 See `query-recipes.md` for detailed usage and interpretation of each command.
 
@@ -117,7 +117,7 @@ Narrow to the specific subsystem:
 - **Pod issue**: `pod-health <namespace>`, `pod-restarts <namespace>`, `resource-pressure <namespace>`
 - **Storage issue**: `nas`, `nas-storage`, `disk <node>`
 - **Network/ingress**: `ingress-status`, `ingress-errors`, `network`
-- **Security**: `firewall-drops`, `modsecurity`, `ingress-errors`
+- **Security**: `firewall-drops`, `traefik-requests`, `ingress-errors`
 - **Infrastructure**: `router`, `nas`, `deployments`, `node-conditions`
 
 ### Phase 3: Drill Down & Correlate

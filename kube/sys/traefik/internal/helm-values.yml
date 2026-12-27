@@ -1,8 +1,8 @@
-# Traefik replacing ingress-nginx (internal class), Phase 1: ingress-nginx provider on existing Ingress objects.
-# Serves existing Ingress objects of class nginx-internal via the ingress-nginx provider.
+# Traefik, internal class: Gateway API controller for the internal Gateway (VIP 192.168.1.221). Replaced ingress-nginx
+# (retired 2026-12-27, see docs/10-ingress-nginx-and-k3s-upgrades.md and docs/04-networking.md).
 # https://github.com/traefik/traefik-helm-chart
-# Production VIP .221. Cutover order: park ingress-nginx-internal on .234 first (it must release the VIP), then sync this release.
-# See docs/plans/ingress-migration.md.
+# The Gateway object lives in gateway.yml next to this file; HTTPRoutes live in each app's network.yml.
+# Two releases share the namespace, so each has its own GatewayClass (cluster-scoped) and the chart's default Gateway is off.
 
 deployment:
   replicas: 1
@@ -16,7 +16,7 @@ gateway:
 global:
   sendAnonymousUsage: false
 
-# We already create IngressClass objects for ingress-nginx; do not create another.
+# We do not use Ingress objects any more (Gateway API only): no IngressClass.
 ingressClass:
   enabled: false
 
@@ -24,26 +24,11 @@ providers:
   kubernetesIngress:
     enabled: false
   kubernetesCRD:
-    enabled: true            # Phase 2: Middleware objects used as HTTPRoute ExtensionRef filters (body size limits)
+    enabled: true            # Middleware objects used as HTTPRoute ExtensionRef filters (body size limits)
     allowCrossNamespace: false
-  # Phase 2: Gateway API. Own GatewayClass per release (cluster-scoped, two releases share the namespace); our own
-  # Gateway objects live in gateway.yml next to this file, so the chart's default Gateway is off.
   kubernetesGateway:
     enabled: true
     gatewayClass: traefik-internal
-  kubernetesIngressNGINX:
-    enabled: true
-    controllerClass: "k8s.io/ingress-nginx-internal"
-    ingressClass: "nginx-internal"
-    ingressClassByName: false
-    watchIngressWithoutClass: false
-    # Match ingress-nginx behaviour for the settings we rely on globally
-    proxyBodySize: 1048576   # nginx default 1m; per-Ingress annotations override
-    # Body-size limits are only enforced when request buffering is on (verified 2026-12-27: off => 21MB POST
-    # passed a 20m limit). nginx buffers requests by default, so this matches it.
-    proxyRequestBuffering: true
-    proxyReadTimeout: 60
-    proxySendTimeout: 60
 
 ports:
   web:
@@ -65,9 +50,8 @@ accessLog:
   enabled: true
   format: json
 
-# NOTE: no tlsOptions. The ingress-nginx provider generates per-host TLS options and ignores the default
-# TLSOption (traefik/traefik#14550), so ssl-protocols/ssl-ciphers cannot be enforced here; the chart's own
-# `default` TLSOption also collides between two releases in one namespace. See docs/plans/ingress-migration.md.
+# TLS policy (min version, AEAD-only ciphers) is set per listener in gateway.yml (`tls.options`), not here:
+# Gateway listeners ignore the default TLSOption.
 
 service:
   annotations:

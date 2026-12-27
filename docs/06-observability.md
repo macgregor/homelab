@@ -24,7 +24,7 @@ graph TD
     VM[VictoriaMetrics<br/>TSDB]
     VL[VictoriaLogs<br/>Log store]
     Vec[Vector DaemonSet<br/>one per node]
-    Ingress[ingress-nginx-external]
+    Ingress[traefik-external]
     G[Grafana<br/>Dashboards]
 
     Router -->|SNMPv2c| SNMP
@@ -52,7 +52,7 @@ VictoriaMetrics receives metrics from three sources:
 
 - **Homelab Overview** -- Infrastructure health across router, NAS, and cluster nodes (e.g. CPU, memory, temperatures, network traffic).
 - **Kubernetes** -- Workload state (e.g. pod phases, container restarts, resource usage vs limits). Filterable by namespace.
-- **Security** -- Firewall drop events, threat intelligence egress hits, ingress access logs, HTTP status and upstream breakdowns. Powered by VictoriaLogs.
+- **Security** -- Firewall drop events, threat intelligence egress hits, external-ingress (Traefik) access logs, HTTP status and upstream-service breakdowns. Powered by VictoriaLogs.
 
 ## Metrics Filtering
 
@@ -125,7 +125,7 @@ curl -sk 'https://victorialogs.matthew-stratton.me/select/logsql/query' --data-u
 curl -sk 'https://victorialogs.matthew-stratton.me/select/logsql/streams?query=*'
 
 # Stats query -- count by field
-curl -sk 'https://victorialogs.matthew-stratton.me/select/logsql/stats_query' --data-urlencode 'query=log_type:access | stats count() as total' --data-urlencode 'time=1h'
+curl -sk 'https://victorialogs.matthew-stratton.me/select/logsql/stats_query' --data-urlencode 'query=log_type:traefik_access | stats count() as total' --data-urlencode 'time=1h'
 ```
 
 The in-cluster URL is `http://victorialogs.obs.svc:9428` for queries from within pods.

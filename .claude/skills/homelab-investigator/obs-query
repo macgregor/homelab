@@ -674,31 +674,27 @@ def cmd_node_conditions(args):
 # --- Logs ---
 
 def cmd_ingress_status(args):
-    """Ingress request counts by HTTP status code."""
+    """Ingress (external Traefik) request counts by HTTP status code."""
     window = args[0] if args else "1h"
     query = (
-        'log_type:access stream:stdout '
-        '| extract "\\" <status> <_>" from _msg '
-        '| filter status:~"^[0-9]+$" '
-        '| stats by (status) count() as requests'
+        'log_type:traefik_access '
+        '| stats by (traefik.DownstreamStatus) count() as requests'
     )
     for r in vl_stats(query, time=window):
-        emit(r)
+        emit({"status": r.get("traefik.DownstreamStatus"), "requests": r.get("requests")})
 
 
 def cmd_ingress_errors(args):
-    """Ingress 4xx/5xx error log entries."""
+    """Ingress (external Traefik) 4xx/5xx access log entries."""
     window = args[0] if args else "1h"
     limit = int(args[1]) if len(args) > 1 else 50
     query = (
-        f'_time:{window} log_type:access stream:stdout '
-        '| extract "<client_ip> <_> <_> [<_>] '
-        '\\"<method> <path> <_>\\" <status> <body_bytes> '
-        '\\"<_>\\" \\"<_>\\" <_> <request_time> [<upstream>]" from _msg '
-        '| filter status:~"^[45]" '
-        '| fields _time, client_ip, method, path, status, body_bytes, request_time, upstream'
+        f'_time:{window} log_type:traefik_access traefik.DownstreamStatus:~"^[45]" '
+        '| fields _time, traefik.ClientHost, traefik.RequestHost, traefik.RequestMethod, traefik.RequestPath, '
+        'traefik.DownstreamStatus, traefik.Duration, traefik.KubernetesServiceName'
     )
-    fields = ["_time", "client_ip", "method", "path", "status", "body_bytes", "request_time", "upstream"]
+    fields = ["_time", "traefik.ClientHost", "traefik.RequestHost", "traefik.RequestMethod", "traefik.RequestPath",
+              "traefik.DownstreamStatus", "traefik.Duration", "traefik.KubernetesServiceName"]
     for e in vl_query(query, limit=limit):
         emit({k: e.get(k) for k in fields})
 
@@ -735,14 +731,6 @@ def cmd_firewall_drops(args):
     fields = ["_time", "action", "chain", "proto", "src_ip", "src_port", "dst_ip", "dst_port"]
     for e in vl_query(query, limit=limit):
         emit({k: e.get(k) for k in fields})
-
-
-def cmd_modsecurity(args):
-    """ModSecurity events from ingress."""
-    window = args[0] if args else "1h"
-    limit = int(args[1]) if len(args) > 1 else 50
-    for e in vl_query(f"_time:{window} log_type:modsecurity", limit=limit):
-        emit({"_time": e.get("_time"), "_msg": e.get("_msg")})
 
 
 def cmd_threat_intel(args):
@@ -797,7 +785,6 @@ COMMANDS = {
     "ingress-errors":    (cmd_ingress_errors,    "[window] [limit]",      "Ingress 4xx/5xx errors"),
     "firewall-drops":    (cmd_firewall_drops,    "[window] [limit]",      "Firewall drop events"),
     "threat-intel":      (cmd_threat_intel,      "[window] [limit]",      "Threat intel egress hits"),
-    "modsecurity":       (cmd_modsecurity,       "[window] [limit]",      "ModSecurity events"),
     "search-logs":       (cmd_search_logs,       "<query> [limit]",       "Raw LogsQL search"),
 }
 

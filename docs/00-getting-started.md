@@ -58,7 +58,7 @@ The Synology DS720+ provides reliable, expandable network storage using [Synolog
 | Orchestration | k3s | Lightweight Kubernetes distribution |
 | Storage | NFS (Synology) + democratic-csi | Static NFS mounts for most apps; democratic-csi for dynamic provisioning |
 | Load Balancer | MetalLB (L2 mode) | Assigns IPs from a local pool (192.168.1.220-239) |
-| Ingress | ingress-nginx (x2) | Dual controllers: `nginx-internal` (LAN) and `nginx-external` (internet-facing) |
+| Ingress | Traefik (x2) + Gateway API | Dual controllers and Gateways: `internal` (LAN, .221) and `external` (internet-facing, .220); HTTPRoutes per app |
 | TLS | cert-manager | LetsEncrypt certificates via Cloudflare DNS-01 challenge |
 | Observability | VictoriaMetrics, Telegraf, Grafana | Metrics collection and dashboards |
 | Deployment | just + kubectl / Helmfile | just-driven deploys (not GitOps); Helmfile for complex upstream charts |

@@ -127,7 +127,7 @@ Read the upstream release notes for every version between current and target, no
 | 0 | Patch/minor, no migration | Bump, apply, check pod Ready and logs |
 | 1 | Minor/major with a caveat (stepped path, one-way index, chart breaking changes) | Back up, `helm template` first, bump one step at a time |
 | 2 | Major with a one-way data migration (the *arr apps, Jellyfin, Mealie) | **Cold** backup (scale to 0, then tar), one app at a time, verify before the next |
-| 3 | Not a bump (ingress-nginx replacement, k3s) | Separate plan, see `docs/10-ingress-nginx-and-k3s-upgrades.md` |
+| 3 | Not a bump (Traefik/Gateway API, k3s) | Traefik chart: bump `trim-chart.sh` args and the helmfiles together; k3s: see `docs/10-ingress-nginx-and-k3s-upgrades.md` |
 
 Order: system infrastructure, then observability, then media/apps. Do not batch Tier 1/2 items.
 

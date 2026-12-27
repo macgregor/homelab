@@ -1,10 +1,10 @@
 ---
 name: ingress-nginx-and-k3s-upgrades
 description: >
-  Load this document when planning the replacement of ingress-nginx (archived upstream) or
-  upgrading k3s/Kubernetes. A backlog of known facts, unknowns and decisions; no solutions chosen yet.
+  Load this document for the record of the ingress-nginx -> Traefik/Gateway API migration (completed
+  2026-12-27) or when planning a k3s/Kubernetes upgrade (open backlog of known facts and decisions).
 categories: [kubernetes, networking, operations]
-tags: [ingress-nginx, gateway-api, k3s, upgrades, backlog, security]
+tags: [ingress-nginx, traefik, gateway-api, k3s, upgrades, backlog, security]
 related_docs:
   - docs/04-networking.md
   - docs/08-maintenance.md
@@ -12,46 +12,28 @@ related_docs:
 complexity: advanced
 ---
 
-# ingress-nginx replacement and k3s upgrade (backlog)
+# ingress-nginx replacement (done) and k3s upgrade (backlog)
 
-Status: **not started**. This is a pickup list: what we know, what we don't, and what needs deciding. It deliberately proposes no solution. Facts below were gathered 2026-12-18; re-verify before relying on them.
+Status: **section 1 is done** (ingress-nginx replaced by Traefik on the Gateway API, 2026-12-27); **section 2 (k3s upgrade) is not started** and is now unblocked. Section 2's facts were gathered 2026-12-18; re-verify before relying on them.
 
 For routine image/chart bumps see [Maintenance](08-maintenance.md#routine-image-version-bumps). Neither item here is a tag bump.
 
-## 1. ingress-nginx is archived
+## 1. ingress-nginx replacement: DONE (2026-12-27)
 
-### Known
+ingress-nginx was archived upstream on 2026-03-24 (last release controller v1.15.1 / chart 4.15.1, Kubernetes 1.31-1.35 only), which would have blocked the k3s upgrade past 1.35. It was replaced in one day, in three phases, with the 14 hosts verified identical (status code and byte count) at every step and the old controller kept parked as an instant rollback until the end.
 
-- The Kubernetes project retired ingress-nginx (announced 2025-11-11) and archived the repo on **2026-03-24**. No further releases, bug fixes or security fixes.
-- Last release: controller **v1.15.1** / Helm chart **4.15.1** (supports Kubernetes 1.31-1.35). That is exactly what we run.
-- Existing deployments keep working; charts and images remain available. Upstream recommends moving to the Gateway API.
-- Two controllers, both Helm via `kube/sys/ingress-nginx/{external,internal}/` and fronted by MetalLB VIPs:
-  - `nginx-external` (192.168.1.220): ModSecurity + OWASP CRS enabled, proxy protocol (Cloudflare), SSL passthrough enabled. Reached from the internet via the router DNAT/firewall rules for Cloudflare IPs.
-  - `nginx-internal` (192.168.1.221): LAN/VPN only, SSL passthrough enabled.
-- 14 Ingress objects: 3 on `nginx-external` (jellyfin, seerr, synology-dsm), 11 on `nginx-internal`. All use the default cert-manager ClusterIssuer (Let's Encrypt, Cloudflare DNS-01).
-- Annotations in use: `backend-protocol`, `enable-modsecurity`, `proxy-body-size`, `proxy-buffering`, `proxy-read-timeout`, `proxy-send-timeout`, `proxy-ssl-secret/verify/ciphers/protocols` (the ChaCha20 backend-TLS workaround in [Networking](04-networking.md#backend-tls-cipher-selection-arm--chacha20)).
-- Things outside the cluster that depend on the two VIPs: router static DNS CNAMEs (`ingress-external.homelab`, `ingress-internal.homelab`), the Cloudflare DNAT and forward rules, and `scripts/homelab-sync-dns.sh` (scans Ingress resources and their class to regenerate router DNS).
-- No Gateway API CRDs are installed today.
-- Client-facing cipher list and ChaCha20 preference are set in the controllers' `ssl-ciphers` config (Pi 4 has no AES acceleration).
+**Final state** (details and operating notes in [Networking](04-networking.md#ingress-gateway-api-on-traefik)):
+- Two self-managed Traefik releases (`kube/sys/traefik/{external,internal}/`), Gateway API controllers on the same MetalLB VIPs (.220 / .221), so no router, firewall or DNS change was needed.
+- One Gateway per class with a listener (and cert-manager gateway-shim certificate) per host; 14 HTTPRoutes in the apps' `network.yml`; no Ingress objects remain.
+- DSM backend TLS via `BackendTLSPolicy` (validated, TLS 1.2 + ChaCha20). Explicit body-size Middleware on every route except DSM.
+- No WAF (decision record in Networking): the ModSecurity install was detection-only and had logged 20 probe events in 14 days. The Traefik access log goes to VictoriaLogs.
 
-### Unknown / needs investigation
+**What was done, in order:** Phase 0 spike on test VIPs (Traefik with the ingress-nginx provider, WAF options measured); Phase 1 engine swap behind the existing Ingress objects (VIP handover in ~1 s, ingress-nginx parked on spare IPs); Phase 2 Gateway API (CRDs v1.7.0, cert-manager `enableGatewayAPI`, Gateways, HTTPRoutes, `homelab-sync-dns.sh` reads HTTPRoute `parentRefs`); Phase 3 decommission (`helmfile destroy` both releases, namespace removed, nginx-format Vector parsing, dashboard panels and `obs-query` commands moved to the Traefik log format).
 
-- Which replacement is viable on ARM64 Raspberry Pi 4 (4GB control plane, 8GB worker): a Gateway API implementation, or another maintained ingress controller. Image availability for arm64, memory/CPU footprint, maturity.
-- WAF: what replaces ModSecurity + OWASP CRS on the external path, and whether it is needed given Cloudflare already proxies.
-- Preserving the real client IP from Cloudflare (proxy protocol vs forwarded headers) and trusted-proxy config.
-- Whether SSL passthrough is actually used by any Ingress (config enables it; no `ssl-passthrough` annotation seen in current Ingresses).
-- Equivalent of per-Ingress backend TLS settings (cipher/protocol pinning, client cert secret) and of the proxy timeout/body-size/buffering annotations.
-- How cert-manager issues certificates for the new resource types (Ingress shim vs Gateway integration).
-- Impact on `homelab-sync-dns.sh` and the CNAME-based split DNS design, and on the MetalLB VIP assignments (220/221).
-- Whether Synology DSM (`synology-dsm`, external) has special backend-TLS needs.
-- Behaviour of long-lived/streaming apps (Jellyfin, Syncthing GUI, qBittorrent) through any new data path.
-
-### Decisions needed
-
-- Target technology and whether to migrate in place or run old and new side by side.
-- Cutover order (internal first is the obvious low-risk start) and rollback.
-- Interim posture while ingress-nginx stays unpatched: what exposure is acceptable on the external controller.
-- Timing relative to the k3s upgrade (ingress-nginx supports Kubernetes only up to 1.35).
+**Findings worth keeping:**
+- **Datastore large-object limit**: updating or deleting Secrets over ~500-600 KB hangs (see [Maintenance](08-maintenance.md)). It forced `historyMax: 2`, the trimmed Traefik chart (`trim-chart.sh`) and a hand-pruning step before the cert-manager sync. The root cause (probably MariaDB settings, see [Persistence](03-persistence.md)) is still uninvestigated and matters for the k3s upgrade.
+- **DSM's own certificate had been expired since 2026-01-10** without anyone noticing, because nginx skipped backend verification. The acme.sh deploy step was the weak link; the renewal script is now version-controlled and logs (`kube/app/synology-dsm/cert-renew.sh`).
+- The Traefik ingress-nginx provider ignores TLS options and cannot attach per-Ingress middleware, which is why Gateway API (not the provider) is the final design.
 
 ## 2. k3s / Kubernetes upgrade
 
@@ -78,11 +60,11 @@ For routine image/chart bumps see [Maintenance](08-maintenance.md#routine-image-
 
 ### Decisions needed
 
-- Target version and whether to do it before or after the ingress replacement.
+- Target version (the ingress replacement is done, so the 1.35 ceiling no longer applies).
 - Whether to take this opportunity to change the datastore or add HA (currently out of scope).
 
 ## How to start
 
 1. Read [Networking](04-networking.md) and [Maintenance](08-maintenance.md) (patching and upgrade sections).
-2. Pick one section above, resolve its "Unknown" list into written findings, then make the decisions.
+2. Resolve section 2's "Unknown" list into written findings, then make the decisions.
 3. Write the plan in `docs/plans/` (gitignored), then execute with backups verified first.

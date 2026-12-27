@@ -55,16 +55,16 @@ All devices have static IPs: infrastructure devices (Pis, Synology, AP) via DHCP
 User -> Cloudflare DNS (resolves to WAN IP)
      -> Cloudflare Proxy (HTTPS termination + re-encryption)
      -> Router (firewall allows Cloudflare IPs only)
-     -> DNAT to 192.168.1.220:443 (nginx-external LB)
-     -> ingress-nginx matches Host header -> routes to Service -> Pod
+     -> DNAT to 192.168.1.220:443 (traefik-external LB)
+     -> Traefik matches the Gateway listener (SNI/Host) and HTTPRoute -> Service -> Pod
 ```
 
 ### Internal Request (LAN -> Service)
 
 ```
 LAN client -> Router DNS (resolves *.matthew-stratton.me to MetalLB IP via static entries)
-           -> 192.168.1.221 (nginx-internal LB)
-           -> ingress-nginx matches Host header -> routes to Service -> Pod
+           -> 192.168.1.221 (traefik-internal LB)
+           -> Traefik matches the Gateway listener (SNI/Host) and HTTPRoute -> Service -> Pod
 ```
 
 The router's static DNS entries resolve `*.matthew-stratton.me` domains to the appropriate MetalLB IPs, so LAN clients reach internal services directly without going through Cloudflare or requiring hairpin NAT.
@@ -182,27 +182,38 @@ Configuration:
 
 Services request a specific IP from the pool using `spec.loadBalancerIP` in their Service definition. The pool must not overlap with the router's DHCP range.
 
-Current allocations include `192.168.1.220` (nginx-external), `192.168.1.221` (nginx-internal), and `192.168.1.233` (syncthing-relay). See individual app `network.yml` files for the full list.
+Current allocations include `192.168.1.220` (traefik-external), `192.168.1.221` (traefik-internal), and `192.168.1.233` (syncthing-relay). See individual app `network.yml` files for the full list.
 
-## Ingress Controllers
+## Ingress (Gateway API on Traefik)
 
-The cluster runs two separate ingress-nginx controllers to separate internet-facing and LAN-only traffic. Both deploy to the `ingress-nginx` namespace as independent Helm releases.
+Traffic enters through two self-managed Traefik releases acting as Gateway API controllers (replaced ingress-nginx, which was archived upstream, in 2026-12; the migration record is in [ingress-nginx and k3s Upgrades](10-ingress-nginx-and-k3s-upgrades.md)). k3s's own packaged Traefik stays disabled (`--disable traefik`): it is a single instance and we need separate external and internal controllers on separate VIPs.
 
-### External (`nginx-external`)
+| | External | Internal |
+| - | -------- | -------- |
+| Helm release (namespace `traefik`) | `traefik-external` | `traefik-internal` |
+| GatewayClass | `traefik-external` | `traefik-internal` |
+| Gateway (`kube/sys/traefik/<class>/gateway.yml`) | `external` | `internal` |
+| LoadBalancer IP (MetalLB) | `192.168.1.220` | `192.168.1.221` |
+| Hosts | jellyfin, seerr, synology | the 11 LAN-only apps |
+| Access log to VictoriaLogs | yes (`log_type:traefik_access`) | no |
 
-Handles internet-facing traffic arriving via Cloudflare.
+Each release has its own GatewayClass because the class is cluster-scoped and both releases share the namespace; the chart's default Gateway is off and our own Gateways are applied by the `traefik-<class>-deploy` just recipes. The Gateway API CRDs (standard channel, v1.7.0, the version Traefik 3.8 supports) are installed with `just gateway-api-deploy`.
 
-| Setting | Value |
-| ------- | ----- |
-| IngressClass | `nginx-external` |
-| LoadBalancer IP | `192.168.1.220` |
-| Client IP | `X-Forwarded-For` from Cloudflare (no proxy protocol) |
-| ModSecurity + OWASP CRS | Enabled, **DetectionOnly** (log-only, see [Web application firewall](#web-application-firewall-decision-record)) |
-| SSL passthrough | Enabled |
+**How a host is exposed.** Each Gateway has one HTTPS listener per hostname (port 8443, the entrypoint's container port; the Service exposes 443). cert-manager's gateway-shim (`enableGatewayAPI` in `kube/sys/cert-manager/helm-values.yml`) reads the Gateway's `cert-manager.io/cluster-issuer` annotation and creates one Certificate per listener (`<name>-tls`, in the `traefik` namespace). The app's `network.yml` carries an `HTTPRoute` with `parentRefs` to the Gateway (name `internal`/`external`, namespace `traefik`) and, where needed, a Traefik `Middleware`. To add an app: add a listener to the right `gateway.yml` (and `just traefik-<class>-deploy`), add the HTTPRoute to the app's `network.yml`, run `./scripts/homelab-sync-dns.sh`. One Gateway has one issuer, so a staging cert for one host needs its own Gateway (see `kube/demo/*/network.yml`).
 
-Traffic arrives through Cloudflare's reverse proxy, so the TCP peer is a Cloudflare address. The real client IP is only available in the `X-Forwarded-For` / `CF-Connecting-IP` request headers. Proxy protocol is **not** used (the router DNATs plain TCP 443 from the Cloudflare address list), and nothing at the cluster level depends on the real client IP.
+**Client-facing TLS.** Listener `tls.options` set TLS 1.2 minimum and an AEAD-only cipher list (ChaCha20 first). Go's TLS stack already prefers ChaCha20 on CPUs without AES hardware, so the order mostly documents intent. The Gateway listener ignores Traefik's default TLSOption, so the options must be repeated on every listener. Verify with `openssl s_client -tls1_2 -cipher ECDHE-RSA-AES128-SHA` (must fail).
 
-#### Backend TLS cipher selection (ARM / ChaCha20)
+**HTTP to HTTPS.** Done by the Traefik entrypoint (`ports.web.http.redirections` in the helm values), so no HTTP listener or route is needed.
+
+**Request body limits.** Gateway routes have no default limit, so every route carries an explicit `Middleware` (`buffering.maxRequestBodyBytes`) referenced from the HTTPRoute with an `ExtensionRef` filter (needs `providers.kubernetesCRD.enabled`). Defaults follow the old nginx default: 1 MiB per app, raised for jellyfin and mealie (20 MiB) and foundry-vtt (32 MiB). **synology-dsm deliberately has no limit** because DSM is a file manager. Raise a limit by editing the Middleware in that app's `network.yml` when a legitimate upload needs it.
+
+**Timeouts.** Nothing to configure: Traefik applies no read timeout to silent backend responses or idle websockets (tested to 200 s), so the old nginx `proxy-read-timeout: 3600` annotations have no equivalent (jellyfin, syncthing-relay, DSM).
+
+**Client IP.** Traffic arrives through Cloudflare's reverse proxy, so the TCP peer is a Cloudflare address (or the node, after kube-proxy SNAT with `externalTrafficPolicy: Cluster`). The real client is only in `X-Forwarded-For` / `CF-Connecting-IP`; proxy protocol is not used and nothing at the cluster level depends on the real client IP.
+
+**Internal access control** is at the router: the internal VIP is only reachable from the LAN interface list, which includes `wg0` (WireGuard), so VPN clients have the same access as LAN clients.
+
+### Backend TLS to the NAS (ARM / ChaCha20)
 
 The RPi 4B's Cortex-A72 CPU lacks hardware AES acceleration (ARMv8 crypto extensions are not exposed by the kernel). Without it, ChaCha20-Poly1305 is roughly 5x faster than AES-256-GCM in software:
 
@@ -212,30 +223,15 @@ The RPi 4B's Cortex-A72 CPU lacks hardware AES acceleration (ARMv8 crypto extens
 | AES-128-GCM | ~77 MB/s |
 | AES-256-GCM | ~65 MB/s |
 
-For ingresses using `backend-protocol: "HTTPS"`, the ingress-to-backend connection negotiates TLS separately from the client-facing connection. By default this negotiates AES-256-GCM, which is the slowest option on this hardware.
-
-To force ChaCha20 on the backend connection, use the `proxy-ssl-*` annotations. These annotations are gated in ingress-nginx's source code behind `proxy-ssl-secret` -- without one, the controller silently ignores `proxy-ssl-ciphers` and `proxy-ssl-protocols`. To unlock them, provide a secret containing a `ca.crt` field:
-
-```yaml
-annotations:
-  nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
-  nginx.ingress.kubernetes.io/proxy-ssl-secret: "<namespace>/<secret-name>"
-  nginx.ingress.kubernetes.io/proxy-ssl-verify: "off"
-  nginx.ingress.kubernetes.io/proxy-ssl-protocols: "TLSv1.2"
-  nginx.ingress.kubernetes.io/proxy-ssl-ciphers: "ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-CHACHA20-POLY1305"
-```
-
-The secret must contain `ca.crt`, `tls.crt`, and `tls.key`. Any valid cert works -- the existing ingress TLS cert can be copied with a `ca.crt` added (e.g., the backend server's own certificate). With `proxy-ssl-verify: "off"`, the CA cert is not validated, it just satisfies the code gate.
-
-The `ssl-ciphers` ConfigMap setting is unrelated -- it controls **client-facing** ciphers (`ssl_ciphers` directive), not backend proxy ciphers (`proxy_ssl_ciphers`).
+DSM speaks HTTPS on port 5001, and left alone the NAS and Traefik negotiate TLS 1.3 with AES-256-GCM, the slowest option here. `kube/app/synology-dsm/network.yml` therefore has a `BackendTLSPolicy` on the Service with `traefik.io/tls-min-version`/`tls-max-version: VersionTLS12` and a ChaCha20-only `tls-cipher-suites`. It also validates the NAS certificate (`validation.hostname` + `wellKnownCACertificates: System`), which works because DSM serves a Let's Encrypt cert for `synology.matthew-stratton.me` (see [Synology DSM TLS](#synology-dsm-tls-acmesh)). **A valid NAS cert is therefore required**: if the acme.sh renewal breaks, DSM returns 500 from Traefik (`x509: certificate has expired` in the Traefik log). The old nginx setup skipped verification and hid an expired cert for 11 months (2026-12 incident below). Traefik's Gateway provider supports no other way to pass a ServersTransport to a Service backend (only `traefik.io/service.nativelb` is a Service annotation).
 
 ### Web application firewall (decision record)
 
 Recorded so the decision can be revisited without redoing the research.
 
-**What exists today:** ModSecurity with OWASP CRS on `nginx-external` only, in `DetectionOnly` mode (nothing is blocked). Over a 14-day window it logged 20 events, all rule 930130 (restricted file access) for `/.env` and `/.git/config` probes against jellyfin and seerr, all of which already returned 404 or 307. The only other control was a user-agent block list, which was a WAF-style feature and is dropped along with it. Cloudflare and the router firewall are the real first line of defense (bot and user-agent filtering belongs in Cloudflare rules).
+**What existed (ingress-nginx, until 2026-12):** ModSecurity with OWASP CRS on the external controller only, in `DetectionOnly` mode (nothing is blocked). Over a 14-day window it logged 20 events, all rule 930130 (restricted file access) for `/.env` and `/.git/config` probes against jellyfin and seerr, all of which already returned 404 or 307. The only other control was a user-agent block list, which was a WAF-style feature and is dropped along with it. Cloudflare and the router firewall are the real first line of defense (bot and user-agent filtering belongs in Cloudflare rules).
 
-**Decision (2026-12): the replacement ingress controller is run without a WAF.** The per-request access log (path, status, host, client, User-Agent) is shipped to VictoriaLogs (`log_type:traefik_access`, fields under `traefik.*`) so probe patterns can still be reviewed, and a pattern worth blocking becomes a Cloudflare rule at the edge (or, if it must be blocked in-cluster, a high-priority Traefik router matching the path or header that routes to `noop@internal`, proven during the spike).
+**Decision (2026-12): the replacement ingress controller (Traefik) is run without a WAF.** The per-request access log (path, status, host, client, User-Agent) is shipped to VictoriaLogs (`log_type:traefik_access`, fields under `traefik.*`) so probe patterns can still be reviewed, and a pattern worth blocking becomes a Cloudflare rule at the edge (or, if it must be blocked in-cluster, a high-priority Traefik router matching the path or header that routes to `noop@internal`, proven during the spike).
 
 **Why it was dropped:** the candidate replacement (Traefik) has no usable open-source ModSecurity/CRS path that fits a 4GB/8GB Pi cluster:
 
@@ -250,24 +246,10 @@ Recorded so the decision can be revisited without redoing the research.
 - WAF pod down means every request through the controller returns 502 (no fail-open seen); run 2 replicas.
 - The plugin's `maxBodySize` is a hard cap (a 19MB POST got 413 with a 10MB cap); set it at or above the largest legitimate upload.
 - It attaches at the entrypoint, so exempting a host (DSM used to opt out of ModSecurity) needs a separate entrypoint or a WAF-side exclusion.
-- The ingress-nginx provider in Traefik cannot attach per-Ingress middleware, which is why the WAF has to be an entrypoint middleware.
+- A WAF has to be an entrypoint middleware; per-route attachment would instantiate it per router (the memory problem above).
 - Use the dated image tag (`owasp/modsecurity-crs:<version>-nginx-<date>`); the bare version tag does not exist.
 
-### Internal (`nginx-internal`)
-
-Handles LAN-only traffic. Access control is enforced at the router level -- the internal ingress VIP (`192.168.1.221`) is only reachable from the LAN interface list, which includes `wg0` (WireGuard VPN). VPN clients have the same access as local LAN clients.
-
-| Setting | Value |
-| ------- | ----- |
-| IngressClass | `nginx-internal` |
-| LoadBalancer IP | `192.168.1.221` |
-| SSL passthrough | Enabled |
-
-No ModSecurity or WAF rules -- internal traffic is trusted.
-
-Each app's `network.yml` specifies which ingress class it uses. To see current assignments: `kubectl get ingress -A`.
-
-The Syncthing GUI (`syncthing.matthew-stratton.me`) uses `nginx-internal` for LAN-only access to the always-on sync node's web interface.
+The Syncthing GUI (`syncthing.matthew-stratton.me`) is served by the internal Gateway for LAN-only access to the always-on sync node's web interface.
 
 ## TLS
 
@@ -308,7 +290,9 @@ Reference: [Synology DSM 7 with LetsEncrypt and DNS Challenge](https://dr-b.io/p
 
 ## References
 
-- [ingress-nginx bare-metal considerations](https://kubernetes.github.io/ingress-nginx/deploy/baremetal/)
+- [Traefik Gateway API reference](https://doc.traefik.io/traefik/reference/routing-configuration/kubernetes/gateway-api/)
+- [Gateway API](https://gateway-api.sigs.k8s.io/)
+- [cert-manager Gateway usage](https://cert-manager.io/docs/usage/gateway/)
 - [MetalLB L2 mode](https://metallb.universe.tf/concepts/layer2/)
 - [cert-manager ACME ingress tutorial](https://cert-manager.io/docs/tutorials/acme/ingress/)
 - [acme.sh Cloudflare DNS API](https://github.com/acmesh-official/acme.sh/wiki/dnsapi#dns_cf)

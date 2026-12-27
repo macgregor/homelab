@@ -28,7 +28,7 @@ _kube-status app ns label='':
     label='{{ if label != "" { label } else { "app.kubernetes.io/name=" + app } }}'
     echo "--- {{app}} network ---"
     kubectl -n {{ns}} get svc -l "$label" -o custom-columns=NAME:.metadata.name,TYPE:.spec.type,CLUSTER-IP:.spec.clusterIP,EXTERNAL-IP:.spec.loadBalancerIP 2>/dev/null || true
-    kubectl -n {{ns}} get endpoints,ingress -l "$label" 2>/dev/null || true
+    kubectl -n {{ns}} get endpoints,ingress,httproute -l "$label" 2>/dev/null || true
     echo ""
     echo "--- {{app}} storage ---"
     kubectl -n {{ns}} get pvc -l "$label" -o custom-columns=NAME:.metadata.name,STATUS:.status.phase,VOLUME:.spec.volumeName 2>/dev/null || true
@@ -80,8 +80,6 @@ import 'demo/kuard/justfile'
 import 'sys/cert-manager/justfile'
 import 'sys/democratic-csi/justfile'
 import 'sys/metallb/justfile'
-import 'sys/ingress-nginx/internal/justfile'
-import 'sys/ingress-nginx/external/justfile'
 import 'sys/gateway-api/justfile'
 import 'sys/traefik/internal/justfile'
 import 'sys/traefik/external/justfile'
@@ -95,9 +93,9 @@ import 'observation/grafana/justfile'
 
 # --- Aggregate targets ---
 
-deploy-sys: democratic-csi-deploy cert-manager-deploy metallb-deploy ingress-internal-deploy ingress-external-deploy gateway-api-deploy traefik-internal-deploy traefik-external-deploy victoriametrics-deploy victorialogs-deploy telegraf-deploy telegraf-snmp-deploy kube-state-metrics-deploy grafana-deploy
+deploy-sys: democratic-csi-deploy cert-manager-deploy metallb-deploy gateway-api-deploy traefik-internal-deploy traefik-external-deploy victoriametrics-deploy victorialogs-deploy telegraf-deploy telegraf-snmp-deploy kube-state-metrics-deploy grafana-deploy
 
-remove-sys: democratic-csi-remove cert-manager-remove metallb-remove traefik-external-remove traefik-internal-remove ingress-internal-remove ingress-external-remove grafana-remove kube-state-metrics-remove telegraf-snmp-remove telegraf-remove victorialogs-remove victoriametrics-remove
+remove-sys: democratic-csi-remove cert-manager-remove metallb-remove traefik-external-remove traefik-internal-remove grafana-remove kube-state-metrics-remove telegraf-snmp-remove telegraf-remove victorialogs-remove victoriametrics-remove
 
 deploy-apps: foundry-vtt-deploy jellyfin-deploy network-multitool-deploy syncthing-relay-deploy synology-dsm-deploy qbittorrent-deploy mealie-deploy seerr-deploy decluttarr-deploy
 
@@ -123,8 +121,6 @@ pod-debug pod ns='default':
 cluster-debug node='k3-m1':
     kubectl -n kube-system exec -it `kubectl -n kube-system get pods --field-selector spec.nodeName={{node}} --no-headers -o name | grep network-multitool | head -n 1` -- bash
 
-ingress-logs:
-    kubectl -n ingress-nginx logs deployment/ingress-nginx-controller --follow
 
 kube-tunnel:
     ssh -fNT -L 6443:k3-m1:6443 root@router-public-ip
